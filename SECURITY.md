@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Document version | 1.4 |
+| Document version | 1.5 |
 | Effective date | 1 December 2026 |
 | Applies to | Browser Security Shield, version 2.0.0 and every later version until this Policy is replaced |
 | Languages | English (Part A) and Russian (Part B). Clause A.18 / Б.18 determines which version prevails |
@@ -78,7 +78,7 @@ In this Policy the following terms have the following meanings. Defined terms ar
 | 3.3.2 | The tab identifier, the page address without the fragment, and the dismissal state of a warning | To keep a warning hidden after the User dismissed it | Until the tab is closed or Session Storage is cleared; at most 50 entries per tab |
 | 3.3.3 | The number of redirects and host changes during the last navigation of each tab | To evaluate the redirect signal of the suspicious-address warning | Until the next navigation of the tab, until the tab is closed or Session Storage is cleared |
 | 3.3.4 | Per-tab counters of protection actions | To display the number on the Extension icon | Until the next navigation of the tab, until the tab is closed or Session Storage is cleared |
-| 3.3.5 | Outgoing-data report (only while the "Outgoing data" Module is on): the host of the page, the host of the recipient, the names (not the values) of the transmitted fields, the categories derived from those names and from the input types, the kind of transmission (`fetch`, `xhr`, `beacon`, `form`, `websocket`, `eventsource`, `image`), the method (for HTTP requests, the HTTP method; for messages sent over a WebSocket connection, `SEND`), the size in bytes if known, whether the record is incomplete, the number of attempts and the time | To display to the User which field names a page attempted to send and to which hosts | 30 minutes from the last attempt (deleted no later than the next read or write of the report after that period); at most 100 entries per tab; deleted when the tab is closed or Session Storage is cleared |
+| 3.3.5 | Outgoing-data report (only while the "Outgoing data" Module is on): the host of the page, the host of the recipient, at most 32 names (not values) of transmitted fields per record, the categories derived under clause 3.4(f)(6), the kind of transmission (`fetch`, `xhr`, `beacon`, `form`, `websocket`, `eventsource`, `image`), the method (for HTTP requests, the HTTP method; for messages sent over a WebSocket connection, `SEND`), the size in bytes determined under clause 3.4(f)(7), an indication that the record is incomplete in the cases listed in clause 3.4(f)(5), the number of attempts and the time | To display to the User which field names a page attempted to send and to which hosts | 30 minutes from the last attempt (deleted no later than the next read or write of the report after that period); at most 100 entries per tab; deleted when the tab is closed or Session Storage is cleared |
 | 3.3.6 | Host names for which an automatic HTTPS connection failed | To open those hosts over HTTP for the rest of the Browser session | Until Session Storage is cleared; at most 500 hosts |
 | 3.3.7 | Browser document identifiers, or a keyed hash (HMAC-SHA-256) of the document address, together with a yes/no compatibility flag derived from the document's Content Security Policy | To decide whether worker scripts of the document may be protected | Until Session Storage is cleared; at most 1,024 entries |
 | 3.3.8 | Keyed hashes of worker script addresses and the temporary `blob:` addresses created for them | To share one protected worker between tabs of the same Website | Until Session Storage is cleared; at most 512 entries |
@@ -99,13 +99,31 @@ The User deletes the report under 3.3.5 at any time with the "Clear session repo
 
 (e) the configuration and the statistics exchanged between the Extension's components;
 
-(f) when the "Outgoing data" Module is on: (1) for HTTP requests sent with `fetch`, `XMLHttpRequest` and `navigator.sendBeacon`, the request body, if it is a text string of at most 65,536 characters, a `FormData` object or a `URLSearchParams` object; the body is read inside the page solely to extract the names of the fields; a text string longer than 65,536 characters is not parsed, its field names and size are not determined and the record is marked as incomplete; for bodies of type `Blob`, `ArrayBuffer` or typed array only the size is determined; bodies supplied as `Request` objects or data streams are not read; (2) for WebSocket connections, when a connection is opened, the host and the names of the query-string parameters of the connection address, and, for each message sent with `WebSocket.send`, the message under the same rules as a request body under item (1); WebSocket messages received by the page are not read; (3) for submitted forms, the names and input types of at most 256 form elements, but not their values; (4) for HTTP requests, `EventSource` connections and image addresses set by the page, the names of the parameters contained in the query string of the address. Field and parameter values contained in such bodies, messages, forms and addresses are not copied, stored or transmitted; only the metadata listed in 3.3.5 is retained;
+(f) when the "Outgoing data" Module is on, the following Data, read inside the page solely to produce the metadata listed in 3.3.5:
+
+  (1) for HTTP requests sent with `fetch`, `XMLHttpRequest` and `navigator.sendBeacon`, the request body: a text string of at most 65,536 characters is parsed under item (4); for a `FormData` or `URLSearchParams` object, the names of its entries are read; for a `Blob`, `ArrayBuffer` or typed array, only the size is determined; bodies supplied as `Request` objects or data streams are not read;
+
+  (2) for WebSocket connections: when a connection is opened, the host and the names of the query-string parameters of the connection address; for each message sent with `WebSocket.send`, a text message of at most 65,536 characters is parsed under item (4) and for a binary message only the size is determined; messages received by the page are not read;
+
+  (3) for submitted forms, the names and input types of the first 256 elements of the form, but not their values; for HTTP requests, `EventSource` connections and image addresses set by the page, the names of the parameters in the query string of the address;
+
+  (4) parsing of text: if the text, ignoring leading white space, begins with `{` or `[`, the names are the JSON object keys contained in it; otherwise the text is split at `&` and the names are the parts before `=`; a name is recorded only if it consists of at most 64 Latin letters, digits and the characters `_ . [ ] -` and begins with a letter or `_`; values are not used and are discarded immediately;
+
+  (5) at most 32 names are recorded per transmission; the record is marked as incomplete if a text exceeds 65,536 characters (in that case neither names nor size are determined), if more than 32 names are present or if a form has more than 256 elements;
+
+  (6) the categories (`email`, `phone`, `card`, `password`) are determined by matching the recorded names against fixed patterns and, for forms only, also from the input types `password`, `email` and `tel`; a record with names that match no pattern receives the category `other`; field values are not used;
+
+  (7) the size is the number of bytes of the UTF-8 encoding for text of at most 65,536 characters, and the size reported by the Browser for binary data; the limit of 65,536 characters applies to the number of characters, not bytes.
+
+Field and parameter values contained in such bodies, messages, forms and addresses are not copied, stored or transmitted;
 
 (g) when the User uses the copy helper, the visible text of the element selected by the User, which is written to the clipboard and is not retained;
 
 (h) the original values returned by the interfaces that a Protective Function replaces; these values are read only to preserve the standard error behaviour of the interfaces and are discarded immediately;
 
-(i) the major version number of the Browser, which is used to compute the default browser-profile values; these values are stored as part of the settings under 3.2.1.
+(i) the major version number of the Browser, which is used to compute the default browser-profile values; these values are stored as part of the settings under 3.2.1;
+
+(j) the addresses of worker scripts that a Website starts, to decide under clause 5.2(b) whether the worker can be protected, and, from the response to the request under clause 5.2(b)(1), only the HTTP status code and whether a `Content-Security-Policy` header is present; for shared workers, the address is passed to the background component, which stores only a keyed hash of it under 3.3.8.
 
 Volatile Memory is released when the respective component stops. The Browser stops the background component after a period of inactivity.
 
@@ -165,7 +183,7 @@ Volatile Memory is released when the respective component stops. The Browser sto
 
 8.2. Removing the Extension causes the Browser to delete Local Storage and Session Storage of the Extension. Closing the Browser deletes Session Storage.
 
-8.3. The Extension does not transmit any Data to the Developer (clause 5.1). Consequently, the Developer does not hold Data that the Extension processes and is unable to provide, correct or delete such Data on request; all such Data is located on the Device and is under the User's control. Information that a person sends to the Developer voluntarily, in particular a vulnerability report under clause A.15, is not Data processed by the Extension; it is received through the Repository and is subject to the terms of the service that hosts the Repository.
+8.3. The Extension does not transmit any Data to the Developer (clause 5.1). Consequently, the Developer does not hold Data that the Extension processes and is unable to provide, correct or delete such Data on request. Data stored by the Extension (clauses 3.2 and 3.3) is located on the Device and is under the User's control. Data transmitted to Websites under clause 5.2 is received by the Websites and is subject to their terms and to the law applicable to them; the Extension and the Developer have no control over it after transmission. Information that a person sends to the Developer voluntarily, in particular a vulnerability report under clause A.15, is not Data processed by the Extension; it is received through the Repository and is subject to the terms of the service that hosts the Repository.
 
 ## A.9. Protective Functions
 
@@ -185,7 +203,7 @@ Volatile Memory is released when the respective component stops. The Browser sto
 | 9.2.8 | Sale or sharing of Personal Data by Websites in jurisdictions that recognise the Global Privacy Control signal | Sends `Sec-GPC: 1` and exposes `navigator.globalPrivacyControl = true`. The legal effect of the signal is determined by the law applicable to the Website, not by the Extension | Privacy |
 | 9.2.9 | Unencrypted connections to Websites that support HTTPS | Opens top-level `http://` addresses over HTTPS, subject to the fallback in clause A.5.2(c) | Suspicious sites |
 | 9.2.10 | Access by Websites to storage, camera, microphone, screen capture and location | Returns a denial to the corresponding interfaces | Devices and data |
-| 9.2.11 | Transmission, to a host other than the page's host, of fields that appear to contain passwords or payment card data | Records the attempt in the outgoing-data report when the name or input type of a transmitted field indicates a password or a payment card (for example, an input of type `password` or a field named `card_number`), displays a warning and, on the User's instruction, blocks future requests to that host. The determination is based on field names and input types only; the Extension does not examine field values and cannot confirm which data was actually sent | Outgoing data |
+| 9.2.11 | Transmission, to a host other than the page's host, of fields that appear to contain passwords or payment card data | Records the attempt in the outgoing-data report when the name of a transmitted field, or for forms its input type, indicates a password or a payment card (for example, an input of type `password` or a field named `card_number`), displays a warning and, on the User's instruction, blocks future requests to that host. The determination is based on field names and input types only (clause 3.4(f)(6)); field values are not used for it, and the Extension cannot confirm which data was actually sent | Outgoing data |
 | 9.2.12 | Visiting addresses with characteristics commonly used for phishing | Displays a warning based on the characteristics of the address | Suspicious sites |
 
 ## A.10. Exclusions
@@ -361,7 +379,7 @@ Volatile Memory is released when the respective component stops. The Browser sto
 
 | | |
 |---|---|
-| Версия документа | 1.4 |
+| Версия документа | 1.5 |
 | Дата вступления в силу | 1 декабря 2026 г. |
 | Применяется к | Browser Security Shield версии 2.0.0 и каждой последующей версии до замены настоящей Политики |
 | Языки | Английский (Часть A) и русский (Часть Б). Преимущественная версия определяется пунктом A.18 / Б.18 |
@@ -431,7 +449,7 @@ Volatile Memory is released when the respective component stops. The Browser sto
 | 3.3.2 | Идентификатор вкладки, адрес страницы без части после `#` и состояние скрытия предупреждения | Сохранение скрытия предупреждения, выбранного Пользователем | До закрытия вкладки или очистки Сеансового хранилища; не более 50 записей на вкладку |
 | 3.3.3 | Число перенаправлений и смен хоста при последнем переходе каждой вкладки | Оценка признака перенаправлений для предупреждения о подозрительном адресе | До следующего перехода во вкладке, её закрытия или очистки Сеансового хранилища |
 | 3.3.4 | Счётчики срабатываний защиты по вкладкам | Отображение числа на значке Расширения | До следующего перехода во вкладке, её закрытия или очистки Сеансового хранилища |
-| 3.3.5 | Отчёт об исходящих данных (только при включённом Модуле «Исходящие данные»): хост страницы, хост получателя, имена (не значения) передаваемых полей, категории, определённые по этим именам и по типам полей, вид передачи (`fetch`, `xhr`, `beacon`, `form`, `websocket`, `eventsource`, `image`), метод (для HTTP-запросов — HTTP-метод; для сообщений по соединению WebSocket — `SEND`), размер в байтах, если он известен, признак неполноты записи, число попыток и время | Отображение Пользователю, какие имена полей и на какие хосты пыталась отправить страница | 30 минут с последней попытки (удаляется не позднее следующего чтения или записи отчёта после истечения срока); не более 100 записей на вкладку; удаляется при закрытии вкладки или очистке Сеансового хранилища |
+| 3.3.5 | Отчёт об исходящих данных (только при включённом Модуле «Исходящие данные»): хост страницы, хост получателя, не более 32 имён (не значений) передаваемых полей на запись, категории, определённые по подпункту 3.4(е)(6), вид передачи (`fetch`, `xhr`, `beacon`, `form`, `websocket`, `eventsource`, `image`), метод (для HTTP-запросов — HTTP-метод; для сообщений по соединению WebSocket — `SEND`), размер в байтах, определённый по подпункту 3.4(е)(7), признак неполноты записи в случаях, перечисленных в подпункте 3.4(е)(5), число попыток и время | Отображение Пользователю, какие имена полей и на какие хосты пыталась отправить страница | 30 минут с последней попытки (удаляется не позднее следующего чтения или записи отчёта после истечения срока); не более 100 записей на вкладку; удаляется при закрытии вкладки или очистке Сеансового хранилища |
 | 3.3.6 | Имена хостов, для которых не удалось автоматическое соединение по HTTPS | Открытие этих хостов по HTTP до конца сеанса Браузера | До очистки Сеансового хранилища; не более 500 хостов |
 | 3.3.7 | Идентификаторы документов Браузера или ключевой хеш (HMAC-SHA-256) адреса документа вместе с признаком «да/нет» совместимости, вычисленным по Content Security Policy документа | Решение о возможности защиты воркеров документа | До очистки Сеансового хранилища; не более 1024 записей |
 | 3.3.8 | Ключевые хеши адресов скриптов воркеров и созданные для них временные адреса `blob:` | Использование одного защищённого воркера несколькими вкладками одного Сайта | До очистки Сеансового хранилища; не более 512 записей |
@@ -452,13 +470,31 @@ Volatile Memory is released when the respective component stops. The Browser sto
 
 (д) конфигурация и статистика, которыми обмениваются компоненты Расширения;
 
-(е) при включённом Модуле «Исходящие данные»: (1) для HTTP-запросов, отправляемых через `fetch`, `XMLHttpRequest` и `navigator.sendBeacon`, — тело запроса, если оно является текстовой строкой длиной не более 65 536 символов, объектом `FormData` или объектом `URLSearchParams`; тело читается внутри страницы исключительно для извлечения имён полей; текстовая строка длиннее 65 536 символов не разбирается, имена полей и размер для неё не определяются, а запись помечается как неполная; для тел типа `Blob`, `ArrayBuffer` или типизированного массива определяется только размер; тела, переданные как объекты `Request` или потоки данных, не читаются; (2) для соединений WebSocket — при открытии соединения хост и имена параметров строки запроса адреса соединения, а для каждого сообщения, отправляемого через `WebSocket.send`, — сообщение по тем же правилам, что и тело запроса по подпункту (1); сообщения WebSocket, получаемые страницей, не читаются; (3) для отправляемых форм — имена и типы не более 256 элементов формы, но не их значения; (4) для HTTP-запросов, соединений `EventSource` и адресов изображений, устанавливаемых страницей, — имена параметров строки запроса адреса. Значения полей и параметров, содержащиеся в таких телах, сообщениях, формах и адресах, не копируются, не сохраняются и не передаются; сохраняются только метаданные, перечисленные в 3.3.5;
+(е) при включённом Модуле «Исходящие данные» — следующие Данные, читаемые внутри страницы исключительно для формирования метаданных, перечисленных в 3.3.5:
+
+  (1) для HTTP-запросов, отправляемых через `fetch`, `XMLHttpRequest` и `navigator.sendBeacon`, — тело запроса: текстовая строка длиной не более 65 536 символов разбирается по подпункту (4); для объекта `FormData` или `URLSearchParams` читаются имена его записей; для `Blob`, `ArrayBuffer` или типизированного массива определяется только размер; тела, переданные как объекты `Request` или потоки данных, не читаются;
+
+  (2) для соединений WebSocket: при открытии соединения — хост и имена параметров строки запроса адреса соединения; для каждого сообщения, отправляемого через `WebSocket.send`, текстовое сообщение длиной не более 65 536 символов разбирается по подпункту (4), для двоичного сообщения определяется только размер; сообщения, получаемые страницей, не читаются;
+
+  (3) для отправляемых форм — имена и типы первых 256 элементов формы, но не их значения; для HTTP-запросов, соединений `EventSource` и адресов изображений, устанавливаемых страницей, — имена параметров строки запроса адреса;
+
+  (4) разбор текста: если текст без учёта начальных пробельных символов начинается с `{` или `[`, именами считаются содержащиеся в нём ключи объектов JSON; в остальных случаях текст делится по символу `&`, и именами считаются части до символа `=`; имя фиксируется, только если оно состоит не более чем из 64 латинских букв, цифр и символов `_ . [ ] -` и начинается с буквы или `_`; значения не используются и сразу отбрасываются;
+
+  (5) на одну передачу фиксируется не более 32 имён; запись помечается как неполная, если текст длиннее 65 536 символов (в этом случае ни имена, ни размер не определяются), если имён больше 32 или если в форме больше 256 элементов;
+
+  (6) категории (`email`, `phone`, `card`, `password`) определяются сопоставлением зафиксированных имён с фиксированными шаблонами, а для форм — также по типам полей `password`, `email` и `tel`; запись с именами, не совпавшими ни с одним шаблоном, получает категорию `other`; значения полей не используются;
+
+  (7) размер — число байтов в кодировке UTF-8 для текста длиной не более 65 536 символов и размер, сообщаемый Браузером, для двоичных данных; ограничение 65 536 относится к числу символов, а не байтов.
+
+Значения полей и параметров, содержащиеся в таких телах, сообщениях, формах и адресах, не копируются, не сохраняются и не передаются;
 
 (ж) при использовании Пользователем помощника копирования — видимый текст выбранного Пользователем элемента, который записывается в буфер обмена и не сохраняется;
 
 (з) исходные значения, возвращаемые интерфейсами, которые подменяет Защитная функция; эти значения читаются только для сохранения стандартного поведения интерфейсов при ошибках и сразу отбрасываются;
 
-(и) номер основной версии Браузера, используемый для вычисления значений профиля браузера по умолчанию; эти значения хранятся в составе настроек по 3.2.1.
+(и) номер основной версии Браузера, используемый для вычисления значений профиля браузера по умолчанию; эти значения хранятся в составе настроек по 3.2.1;
+
+(к) адреса скриптов воркеров, запускаемых Сайтом, — для решения по подпункту 5.2(б) о возможности защиты воркера; из ответа на запрос по подпункту 5.2(б)(1) — только код состояния HTTP и наличие заголовка `Content-Security-Policy`; для общих воркеров адрес передаётся фоновому компоненту, который сохраняет только его ключевой хеш по 3.3.8.
 
 Оперативная память освобождается при остановке соответствующего компонента. Браузер останавливает фоновый компонент после периода бездействия.
 
@@ -518,7 +554,7 @@ Volatile Memory is released when the respective component stops. The Browser sto
 
 8.2. При удалении Расширения Браузер удаляет Локальное и Сеансовое хранилища Расширения. При закрытии Браузера удаляется Сеансовое хранилище.
 
-8.3. Расширение не передаёт Данные Разработчику (пункт 5.1). Поэтому Разработчик не располагает Данными, которые обрабатывает Расширение, и не может предоставить, исправить или удалить такие Данные по запросу; все такие Данные находятся на Устройстве и под контролем Пользователя. Сведения, которые лицо добровольно направляет Разработчику, в частности сообщение об уязвимости по пункту Б.15, не являются Данными, обрабатываемыми Расширением; они поступают через Репозиторий и регулируются условиями сервиса, на котором размещён Репозиторий.
+8.3. Расширение не передаёт Данные Разработчику (пункт 5.1). Поэтому Разработчик не располагает Данными, которые обрабатывает Расширение, и не может предоставить, исправить или удалить такие Данные по запросу. Данные, хранимые Расширением (пункты 3.2 и 3.3), находятся на Устройстве и под контролем Пользователя. Данные, переданные Сайтам по пункту 5.2, получают Сайты, и к ним применяются условия Сайтов и применимое к ним право; после передачи Расширение и Разработчик их не контролируют. Сведения, которые лицо добровольно направляет Разработчику, в частности сообщение об уязвимости по пункту Б.15, не являются Данными, обрабатываемыми Расширением; они поступают через Репозиторий и регулируются условиями сервиса, на котором размещён Репозиторий.
 
 ## Б.9. Защитные функции
 
@@ -538,7 +574,7 @@ Volatile Memory is released when the respective component stops. The Browser sto
 | 9.2.8 | Продажа или передача Персональных данных Сайтами в юрисдикциях, признающих сигнал Global Privacy Control | Отправляет `Sec-GPC: 1` и устанавливает `navigator.globalPrivacyControl = true`. Юридическое значение сигнала определяется правом, применимым к Сайту, а не Расширением | Приватность |
 | 9.2.9 | Незашифрованные соединения с Сайтами, поддерживающими HTTPS | Открывает адреса `http://` верхнего уровня по HTTPS с учётом возврата по подпункту Б.5.2(в) | Подозрительные сайты |
 | 9.2.10 | Доступ Сайтов к хранилищам, камере, микрофону, захвату экрана и местоположению | Возвращает отказ соответствующим интерфейсам | Устройства и данные |
-| 9.2.11 | Передача на хост, отличный от хоста страницы, полей, которые предположительно содержат пароли или данные платёжных карт | Фиксирует попытку в отчёте об исходящих данных, если имя или тип передаваемого поля указывает на пароль или платёжную карту (например, поле типа `password` или поле с именем `card_number`), показывает предупреждение и по указанию Пользователя блокирует будущие запросы к этому хосту. Определение основано только на именах и типах полей; Расширение не анализирует значения полей и не может подтвердить, какие данные были фактически отправлены | Исходящие данные |
+| 9.2.11 | Передача на хост, отличный от хоста страницы, полей, которые предположительно содержат пароли или данные платёжных карт | Фиксирует попытку в отчёте об исходящих данных, если имя передаваемого поля, а для форм — его тип, указывает на пароль или платёжную карту (например, поле типа `password` или поле с именем `card_number`), показывает предупреждение и по указанию Пользователя блокирует будущие запросы к этому хосту. Определение основано только на именах и типах полей (подпункт 3.4(е)(6)); значения полей для него не используются, и Расширение не может подтвердить, какие данные были фактически отправлены | Исходящие данные |
 | 9.2.12 | Переход по адресам с признаками, характерными для фишинга | Показывает предупреждение на основании признаков адреса | Подозрительные сайты |
 
 ## Б.10. Исключения
