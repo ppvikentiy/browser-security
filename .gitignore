@@ -1,0 +1,29 @@
+# Dependencies and build output
+node_modules/
+dist/
+
+# Test runs, browser profiles, screenshots and ad-hoc probes
+test-results/
+.browser-profile/
+
+# Written by Chrome into an unpacked extension directory when static rulesets load
+_metadata/
+
+# Internal working documents of the developers: specifications, technical
+# assignments (ТЗ), audits, problem reports, notes and drafts. They stay on the
+# developer's machine and are not published or packaged.
+/FUNCTIONAL-SPEC*.md
+/AUDIT*.md
+/*-problemy*.md
+/*-problems*.md
+/SPEC*.md
+/TZ*.md
+/ТЗ*.md
+/TODO*.md
+/NOTES*.md
+/WORKLOG*.md
+*.draft.md
+/docs/internal/
+/drafts/
+/notes/
+/work/

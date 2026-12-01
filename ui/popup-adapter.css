@@ -1,0 +1,55 @@
+/* SPDX-License-Identifier: GPL-3.0-only
+   Copyright (C) 2026 Vikentii Pachovskii and Browser Security contributors */
+/* Popup layout for the MIT-licensed upstream popup-ui.css.
+   Original design: Vikentiy Pachovskiy, security-browser-ex, 46c0f64.
+
+   Layout: fixed header (title + master switch), fixed site card, one scroll
+   area for the module list, fixed footer (settings link + save status).
+   Chrome opens popups at most 600px tall and often less (small windows), so
+   the shell follows the real viewport and only the module list scrolls. */
+html { height:600px; overflow:hidden; }
+.popup { width:360px; height:600px; padding:8px; overflow:hidden; }
+.popup-root { height:584px; max-height:calc(100vh - 16px); display:flex; flex-direction:column; overflow:hidden; padding:12px 14px 10px; }
+
+/* Header: title and the master switch on one line. */
+.popup-head { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-shrink:0; padding-bottom:8px; border-bottom:1px solid var(--line); }
+.popup h1 { font-size:17px; margin:0; }
+.master { display:flex; align-items:center; gap:8px; cursor:pointer; }
+.master .label-title { font-size:14px; font-weight:550; color:var(--text-secondary); }
+#popup-master-sub { display:none; }
+.label-title,.label-sub { display:block; }
+.label-title { font-size:15px; }
+
+#popup-panel { display:flex; flex:1; flex-direction:column; min-height:0; }
+#popup-panel > :not(.module-controls) { flex-shrink:0; }
+
+/* Site card: where the protection applies and what can be done here. */
+.site-info { margin:8px 0 6px; padding:8px 10px; border:1px solid var(--line); border-radius:10px; background:var(--field); }
+.host-line { font-size:13px; margin:0; display:flex; gap:6px; align-items:baseline; min-width:0; }
+.host-line strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
+.site-info .hint { font-size:12px; margin:2px 0 6px; min-height:0; }
+.popup-actions { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
+.popup-actions button { padding:5px 6px; font-size:13px; line-height:1.3; min-height:30px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+
+/* The only scroll area: module switches, then the outgoing-data preview. */
+.module-controls { flex:1; min-height:0; overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin; padding-right:4px; }
+.module-controls.more-below { -webkit-mask-image:linear-gradient(to bottom, #000 calc(100% - 28px), transparent); mask-image:linear-gradient(to bottom, #000 calc(100% - 28px), transparent); }
+.module-controls .row { min-height:32px; padding:3px 0; }
+.module-controls .row:last-of-type { border-bottom:1px solid var(--line); }
+
+.egress-preview { padding:8px 0 4px; }
+.egress-preview strong { font-size:13px; }
+.egress-preview p { margin:3px 0; font-size:12px; color:var(--text-secondary); overflow-wrap:anywhere; }
+.egress-preview a { font-size:12px; }
+
+/* Footer: settings link and a compact save status that never moves layout. */
+.footer { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:6px; padding-top:8px; flex-shrink:0; }
+.settings-link { display:block; font-size:14px; white-space:nowrap; }
+.footer-powered { display:none; }
+.popup #status { flex-shrink:1; min-width:0; margin:0; padding:3px 9px; border-width:1px; border-radius:8px; font-size:12.5px; font-weight:600; line-height:1.35; text-align:right; }
+.footer { min-height:30px; }
+
+html.reduce-motion button { color:var(--text); background:var(--field)!important; }
+html.reduce-motion button:hover:not(:disabled) { background:var(--hover)!important; }
+.footer-links { display:flex; align-items:baseline; gap:12px; min-width:0; }
+.footer-links .about-link { font-size:13px; color:var(--text-secondary); white-space:nowrap; }

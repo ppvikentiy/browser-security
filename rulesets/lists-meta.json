@@ -1,0 +1,16 @@
+{
+  "easylist": {
+    "source": "vendor/lists/easylist.txt",
+    "version": "202612010742",
+    "rules": 172,
+    "filters": 47225,
+    "skipped": 32011
+  },
+  "easyprivacy": {
+    "source": "vendor/lists/easyprivacy.txt",
+    "version": "202612010746",
+    "rules": 213,
+    "filters": 47704,
+    "skipped": 9208
+  }
+}

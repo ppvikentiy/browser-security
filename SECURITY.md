@@ -1,0 +1,667 @@
+# Browser Security — Security and Data Processing Policy
+
+| | |
+|---|---|
+| Document version | 1.1 |
+| Effective date | 1 December 2026 |
+| Applies to | Browser Security, version 2.0.0 and every later version until this Policy is replaced |
+| Languages | English (Part A) and Russian (Part B). Clause A.18 / Б.18 determines which version prevails |
+
+Русская версия — [Часть Б](#часть-б-русская-версия).
+
+---
+
+# Part A. English version
+
+## A.1. Definitions
+
+In this Policy the following terms have the following meanings. Defined terms are capitalised wherever they are used.
+
+1.1. **"Extension"** means the browser extension "Browser Security" in the version installed on the Device, including its source code, its bundled data files and its user interface.
+
+1.2. **"Developer"** means Vikentii Pachovskii, the creator and copyright holder of the Extension, and, collectively with him, every other person who holds copyright in a contribution to the Extension as identified in the source files as "Browser Security contributors". The Developer acts as a natural person and not as a legal entity unless a later version of this Policy states otherwise.
+
+1.3. **"User"** means the natural person who installs, configures or uses the Extension on a Device.
+
+1.4. **"Device"** means the computer or other equipment, together with the operating system and the Browser, on which the Extension is installed.
+
+1.5. **"Browser"** means the Chromium-based web browser (Google Chrome, Microsoft Edge or another compatible browser) in which the Extension runs.
+
+1.6. **"Website"** means any web page, frame, script or server that the User accesses or that is accessed on the User's behalf while browsing with the Browser, other than pages of the Extension itself.
+
+1.7. **"Third Party"** means any person or entity other than the User and the Developer, including operators of Websites.
+
+1.8. **"Data"** means any information processed by the Extension, irrespective of whether it identifies a person.
+
+1.9. **"Personal Data"** means Data relating to an identified or identifiable natural person. For the purposes of this Policy, addresses (URLs) and host names of Websites visited by the User are treated as Personal Data.
+
+1.10. **"Processing"** means any operation performed on Data, including reading, recording, storing, modifying, transmitting and deleting.
+
+1.11. **"Local Storage"** means the storage area `chrome.storage.local` that the Browser allocates to the Extension on the Device.
+
+1.12. **"Session Storage"** means the storage area `chrome.storage.session` that the Browser allocates to the Extension on the Device and keeps in memory only.
+
+1.13. **"Volatile Memory"** means the working memory of the Extension's background component (service worker) and content scripts, which is released when the respective component stops.
+
+1.14. **"Protective Function"** means a function of the Extension described in clause A.9.
+
+1.15. **"Module"** means a group of Protective Functions that the User switches on or off as a unit in the Extension's settings.
+
+1.16. **"Repository"** means the source-code repository of the Extension at https://github.com/ppvikentiy/browser-security, or any location that the Developer designates as its successor in that Repository.
+
+## A.2. Status and scope of this Policy
+
+2.1. This Policy describes (a) which Data the Extension processes, for which purposes, where and for how long; (b) which Data the Extension transmits and to whom; (c) which risks the Protective Functions address and which risks they do not address; (d) the responsibility of the User for the lawful use of the Extension; (e) the procedure for reporting security vulnerabilities.
+
+2.2. This Policy applies exclusively to the Processing performed by the Extension. It does not apply to Processing performed by the Browser, by the operating system, by other extensions, by Websites or by the distribution platform from which the Extension is installed (for example, the Chrome Web Store). Each of these is governed by its own terms.
+
+2.3. This Policy is an informational statement of how the Extension operates. It does not create a contract between the Developer and the User, does not grant the User any licence and does not extend or limit the rights granted by the GNU General Public License version 3 (the "GPL"), under which the Extension is distributed. In the event of a conflict between this Policy and the GPL regarding the use, copying, modification or distribution of the Extension, the GPL prevails.
+
+2.4. The descriptions in this Policy correspond to the source code of the Extension version stated in the header. If the User installs a modified version of the Extension that was not published by the Developer, this Policy does not apply to that modified version.
+
+## A.3. Data processed by the Extension
+
+3.1. The Extension processes only the Data listed in clauses 3.2 to 3.4. The Extension does not process any other Data.
+
+3.2. **Data stored in Local Storage.**
+
+| No. | Data | Purpose | Retention | Deletion |
+|---|---|---|---|---|
+| 3.2.1 | Settings: the state of every Module and option, the values of the spoofing profile, the lists of domains and CSS selectors entered by the User | To apply the configuration chosen by the User | Until the User changes the settings or removes the Extension | Resetting a Module in the settings; removing the Extension |
+| 3.2.2 | Statistics: for each Website host on which a Protective Function acted, the number of actions per category, the names of the intercepted interfaces (for example, `canvas.read`) and the time of the last update | To display to the User how often the Protective Functions acted | At most 300 hosts are kept; when the limit is exceeded, the least recently updated hosts are deleted; entries not updated for 30 days are deleted when the Extension's background component next starts | The "Clear statistics" button; removing the Extension |
+
+3.3. **Data stored in Session Storage.** Session Storage is cleared by the Browser when the Browser is closed and when the Extension is updated, reloaded, disabled or removed.
+
+| No. | Data | Purpose | Retention |
+|---|---|---|---|
+| 3.3.1 | The identifier and the full address (URL) of each tab paused by the User | To suspend the Protective Functions in that tab | Until the address of the tab changes (a change of the fragment after `#` only is not a change of address), until the tab is closed or until Session Storage is cleared |
+| 3.3.2 | The tab identifier, the page address without the fragment, and the dismissal state of a warning | To keep a warning hidden after the User dismissed it | Until the tab is closed or Session Storage is cleared; at most 50 entries per tab |
+| 3.3.3 | The number of redirects and host changes during the last navigation of each tab | To evaluate the redirect signal of the suspicious-address warning | Until the next navigation of the tab, until the tab is closed or Session Storage is cleared |
+| 3.3.4 | Per-tab counters of protection actions | To display the number on the Extension icon | Until the next navigation of the tab, until the tab is closed or Session Storage is cleared |
+| 3.3.5 | Outgoing-data report (only while the "Outgoing data" Module is on): the host of the page, the host of the recipient, the names (not the values) of the transmitted fields, the categories derived from those names, the request type and method, the size in bytes if known, the number of attempts and the time | To display to the User which field names a page attempted to send and to which hosts | 30 minutes from the last attempt (deleted no later than the next read or write of the report after that period); at most 100 entries per tab; deleted when the tab is closed or Session Storage is cleared |
+| 3.3.6 | Host names for which an automatic HTTPS connection failed | To open those hosts over HTTP for the rest of the Browser session | Until Session Storage is cleared; at most 500 hosts |
+| 3.3.7 | Browser document identifiers, or a keyed hash (HMAC-SHA-256) of the document address, together with a yes/no compatibility flag derived from the document's Content Security Policy | To decide whether worker scripts of the document may be protected | Until Session Storage is cleared; at most 1,024 entries |
+| 3.3.8 | Keyed hashes of worker script addresses and the temporary `blob:` addresses created for them | To share one protected worker between tabs of the same Website | Until Session Storage is cleared; at most 512 entries |
+| 3.3.9 | A randomly generated 256-bit key | To derive per-Website values for the "for this session" fingerprint mode | Until Session Storage is cleared |
+| 3.3.10 | The text of CSS rules inserted to hide advertising elements, with tab, frame and document identifiers | To remove those rules when the configuration changes | Until the tab is closed or Session Storage is cleared; at most 4,000 entries |
+
+The User deletes the report under 3.3.5 at any time with the "Clear session report" button.
+
+3.4. **Data processed in Volatile Memory only.** The Extension reads the following Data while it operates and does not write it to Local Storage or Session Storage, except as stated in clauses 3.2 and 3.3:
+
+(a) the addresses of tabs and frames, to determine the Website to which the settings, pauses and exclusions apply;
+
+(b) the response headers of documents and frames, of which only the `Content-Security-Policy` header is evaluated, as stated in 3.3.7;
+
+(c) redirect and navigation-error events of top-level documents, including the original `http://` address of a navigation that the Extension upgraded to HTTPS, to perform the fallback described in clause A.5.2(c); such an address is used only within 60 seconds of the upgrade and is discarded when it is used, when the tab is closed or when the background component stops;
+
+(d) the host names of the last four top-level documents of each tab, to verify the origin of statistics reported by a page;
+
+(e) the configuration and the statistics exchanged between the Extension's components;
+
+(f) when the "Outgoing data" Module is on, the metadata of outgoing requests listed in 3.3.5, before it is stored;
+
+(g) when the User uses the copy helper, the visible text of the element selected by the User, which is written to the clipboard and is not retained;
+
+(h) the original values returned by the interfaces that a Protective Function replaces; these values are read only to preserve the standard error behaviour of the interfaces and are discarded immediately;
+
+(i) the major version number of the Browser, which is used to compute the default browser-profile values; these values are stored as part of the settings under 3.2.1.
+
+Volatile Memory is released when the respective component stops. The Browser stops the background component after a period of inactivity.
+
+## A.4. Data not processed
+
+4.1. The Extension does not read, record, store or transmit:
+
+(a) the values entered into form fields, including passwords, payment card numbers, e-mail addresses and telephone numbers;
+
+(b) the contents of Web pages, request bodies, response bodies, files and data streams;
+
+(c) cookies, authentication tokens and browser credentials;
+
+(d) the browsing history of the Browser, except the Data listed in clause A.3;
+
+(e) the contents of the clipboard (the Extension writes to the clipboard only when the User invokes the copy helper and never reads from it);
+
+(f) the User's geographic location, camera images, microphone audio and screen contents;
+
+(g) any hardware or software identifier of the Device; clause A.3.4(i) is not an identifier within the meaning of this subclause.
+
+4.2. The Extension does not create any identifier of the User or of the Device and does not use `chrome.storage.sync`; the Extension's Data is not synchronised between Devices by the Extension.
+
+## A.5. Transmission of Data
+
+5.1. **No transmission to the Developer or to Third Parties.** The Extension does not transmit any Data to the Developer, to any server operated by or on behalf of the Developer, or to any Third Party for the Developer's purposes. The Extension contains no telemetry, analytics, advertising, error-reporting, remote-configuration or remote-code functions. The filter lists used by the Extension are included in the installation package and are changed only by installing a new version of the Extension.
+
+5.2. **Network activity on Websites.** In the course of the User's browsing, and only towards the Websites that the User accesses, the Extension performs the following network activity:
+
+(a) **Modified requests.** Depending on the Modules switched on, the Extension adds, removes or changes the request headers `User-Agent`, `Sec-CH-UA-*`, `Accept-Language`, `Referer` and `Sec-GPC`, removes the parameters listed in its source code (for example, `utm_source`, `fbclid`, `gclid`) from page addresses before the request is sent, blocks requests, and changes the protocol of top-level navigations from HTTP to HTTPS. The spoofed values configured by the User are thereby transmitted to Websites.
+
+(b) **Worker script check.** When a Website starts a worker script that the Extension protects, the Extension sends one additional `GET` request for that script to the same origin as the page, with the cookies of that origin, in order to read the script's own security policy. No other Data is sent with this request.
+
+(c) **HTTPS fallback.** If the automatic HTTPS upgrade is switched on and the HTTPS connection to a host fails, the Extension opens the original `http://` address once, unless the failure is one of the following: cancellation or replacement of the navigation; blocking of the request by the Browser or by an extension; failure to resolve the host name; absence or change of network connectivity; an unreachable address; a proxy error. The Extension does not open the `http://` address if the User has navigated the tab to another address in the meantime or if the host has already been opened over HTTP under this subclause during the same Browser session. The request is then transmitted without encryption, in the same way as it would be transmitted without the Extension.
+
+5.3. **Browser and platform.** The Browser and the distribution platform may themselves transmit information about installed extensions (for example, to check for updates). This transmission is performed by the Browser and the platform, not by the Extension, and is outside the scope of this Policy (clause 2.2).
+
+## A.6. Changes to Browser-wide settings
+
+6.1. When the User switches on the corresponding option, the Extension changes the following Browser-wide settings through the `chrome.privacy` interface: (a) the WebRTC IP handling policy; (b) hyperlink auditing (`<a ping>`); (c) network prediction.
+
+6.2. These settings apply to all tabs, irrespective of pauses and exclusions. The Extension releases its control of each setting when the User switches the corresponding option or the master switch off.
+
+6.3. Other extensions and administrative policies of the Browser may take precedence over the Extension. The Extension displays the current state of control in its settings.
+
+## A.7. Access control of stored Data
+
+7.1. Local Storage is restricted to trusted contexts of the Extension (`TRUSTED_CONTEXTS`). Websites and content scripts cannot read it.
+
+7.2. Only the background component of the Extension writes to Local Storage and Session Storage. Commands that change settings, statistics or stored state are accepted only from the pages of the Extension's own user interface.
+
+7.3. Data exchanged between the Extension's components inside a Web page is transmitted over a private message channel authenticated with HMAC-SHA-256, using a random key generated for each document, and is protected against replay. The configuration is not published through public DOM events or global variables.
+
+## A.8. Rights and controls of the User
+
+8.1. The User may at any time: (a) switch any Module or the entire Extension off; (b) pause the Extension for a tab; (c) exclude a Website; (d) clear the statistics; (e) clear the outgoing-data report; (f) remove the Extension.
+
+8.2. Removing the Extension causes the Browser to delete Local Storage and Session Storage of the Extension. Closing the Browser deletes Session Storage.
+
+8.3. Because the Developer does not receive any Data (clause 5.1), the Developer does not hold Data relating to the User and is unable to provide, correct or delete such Data on request. All Data described in this Policy is located on the Device and is under the User's control.
+
+## A.9. Protective Functions
+
+9.1. Each Protective Function operates only while (a) the Extension is switched on, (b) the corresponding Module and option are switched on, (c) the tab is not paused and (d) the Website is not excluded. Clause A.6.2 applies to Browser-wide settings.
+
+9.2. The Protective Functions are:
+
+| No. | Risk addressed | Protective Function | Module |
+|---|---|---|---|
+| 9.2.1 | A Website determining that the User has switched to another tab or window | Hides the visibility and focus state of the window and document and suppresses the corresponding events of the window, the document and, when caused by a window switch, of page elements | Focus and visibility |
+| 9.2.2 | Passive identification of the Browser by its technical characteristics | Replaces the values returned by the interfaces listed in the technical documentation (screen, window, CPU, memory, battery, WebGL vendor, Canvas and OffscreenCanvas pixel data, time zone, navigator, Client Hints, languages, fonts, connection, audio, voices), including in worker scripts where clause A.10.1(h) does not apply | Fingerprint |
+| 9.2.3 | A public Website sending requests to devices and services in the User's local network | Blocks requests from public Websites to loopback, private, link-local, CGNAT and unique-local addresses | Local network |
+| 9.2.4 | Disclosure of local IP addresses through WebRTC | Applies the Browser's WebRTC IP handling policy | WebRTC |
+| 9.2.5 | Advertising, advertising windows and requests to known tracking services | Blocks requests to hosts on the built-in lists and on the bundled EasyList and EasyPrivacy lists, hides advertising elements, restricts windows opened without a recent user action | Ads and popups; Privacy |
+| 9.2.6 | Tracking identifiers in page addresses | Removes the parameters listed in the source code from page and frame addresses | Privacy |
+| 9.2.7 | Transmission of the referring address, link-auditing pings and speculative connections | Removes the `Referer` header; switches off hyperlink auditing and network prediction | Privacy |
+| 9.2.8 | Sale or sharing of Personal Data by Websites in jurisdictions that recognise the Global Privacy Control signal | Sends `Sec-GPC: 1` and exposes `navigator.globalPrivacyControl = true`. The legal effect of the signal is determined by the law applicable to the Website, not by the Extension | Privacy |
+| 9.2.9 | Unencrypted connections to Websites that support HTTPS | Opens top-level `http://` addresses over HTTPS, subject to the fallback in clause A.5.2(c) | Suspicious sites |
+| 9.2.10 | Access by Websites to storage, camera, microphone, screen capture and location | Returns a denial to the corresponding interfaces | Devices and data |
+| 9.2.11 | Transmission of passwords or payment card data to a host other than the page's host | Records the attempt in the outgoing-data report, displays a warning and, on the User's instruction, blocks future requests to that host | Outgoing data |
+| 9.2.12 | Visiting addresses with characteristics commonly used for phishing | Displays a warning based on the characteristics of the address | Suspicious sites |
+
+## A.10. Exclusions
+
+10.1. The Extension does not address, and the Developer makes no statement that the Extension prevents, the following:
+
+(a) identification of the User or the Device by IP address, DNS queries, TLS or HTTP/2 characteristics, or any other network-level characteristic;
+
+(b) identification by a script that is specifically designed to detect the Protective Functions, including by examining property descriptors, timing, layout geometry or repeated reads; the Protective Functions do not guarantee anonymity and do not conceal automated use of the Browser;
+
+(c) the observation of original values by Website scripts that run before the Extension's configuration reaches the page;
+
+(d) malicious software, exploits, phishing content and fraudulent Websites; the Extension does not use reputation databases and does not analyse files, certificates or page content; warnings under 9.2.12 are based on the address only and may be absent for harmful addresses and present for harmless ones;
+
+(e) host names that resolve to local network addresses (DNS rebinding);
+
+(f) Data that the User submits to a Website, including to the Website's own host; the outgoing-data report records attempts identified by field names only and does not confirm delivery;
+
+(g) cookies, local storage of Websites created before the "Devices and data" Module was switched on, server-side tracking and exchanges of Data between Websites;
+
+(h) service workers, nested workers, workers created before the Protective Functions were switched on, and workers of documents whose security policy does not permit protection;
+
+(i) filter-list rules other than host-based rules;
+
+(j) other browser extensions, the Browser, the operating system and the Device, including when any of them is compromised.
+
+10.2. A Protective Function that is switched off, paused or excluded under clause 9.1 provides no protection.
+
+## A.11. Security measures
+
+11.1. The Developer has implemented the following measures in the Extension:
+
+(a) separation of privileges: only the background component holds the Extension's permissions and writes stored Data; scripts executing in the context of Web pages have no access to the Extension's interfaces;
+
+(b) verification of the sender of every internal message and validation and size limitation of every field;
+
+(c) the authenticated message channel described in clause 7.3;
+
+(d) acceptance of statistics only for hosts actually shown in the reporting tab;
+
+(e) rendering of in-page warnings in closed Shadow DOM;
+
+(f) absence of dynamic code execution (`eval`, `new Function`) and of HTML injection (`innerHTML`); the Extension's pages run under the default Content Security Policy of Manifest V3;
+
+(g) size and retention limits for all stored Data (clauses 3.2 and 3.3);
+
+(h) a reproducible build process and a byte-for-byte verification of the installation package against the source code.
+
+11.2. Clause 11.1 describes measures, not results. Clause A.13 applies.
+
+## A.12. Permissions
+
+12.1. The permissions requested by the Extension and the purpose of each permission are listed in [README.md, section 2](README.md#2-package-contents-and-permissions). The Extension uses each permission only for the purposes stated there and in this Policy.
+
+12.2. The installation package published for general use does not request the `declarativeNetRequestFeedback` permission.
+
+## A.13. Disclaimer of warranty and limitation of liability
+
+13.1. The Extension is distributed under the GPL. In accordance with sections 15 and 16 of the GPL: THERE IS NO WARRANTY FOR THE EXTENSION, TO THE EXTENT PERMITTED BY APPLICABLE LAW. THE EXTENSION IS PROVIDED "AS IS" WITHOUT WARRANTY OF ANY KIND, EITHER EXPRESSED OR IMPLIED, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE. THE ENTIRE RISK AS TO THE QUALITY AND PERFORMANCE OF THE EXTENSION IS WITH THE USER. IN NO EVENT UNLESS REQUIRED BY APPLICABLE LAW OR AGREED TO IN WRITING WILL THE DEVELOPER BE LIABLE TO THE USER FOR DAMAGES, INCLUDING ANY GENERAL, SPECIAL, INCIDENTAL OR CONSEQUENTIAL DAMAGES ARISING OUT OF THE USE OR INABILITY TO USE THE EXTENSION.
+
+13.2. No statement in this Policy, including the descriptions of Protective Functions and security measures, constitutes a warranty, a guarantee of a result or an undertaking that the Extension will prevent any particular risk.
+
+13.3. Nothing in this Policy excludes or limits any liability that cannot be excluded or limited under applicable law. Where applicable law does not permit a limitation of liability in full, the liability of the Developer is limited to the minimum extent permitted by that law.
+
+13.4. Without limiting clause 13.1, the Developer is not liable for any loss, damage, cost or claim of any kind arising from or relating to:
+
+(a) the unavailability, malfunction, incomplete loading or incorrect display of any Website, including as a result of blocked requests, removed address parameters, modified request headers, replaced interface values, restricted storage or upgraded protocols;
+
+(b) the loss, corruption or non-saving of any data, including data that a Website could not store because of a Protective Function, and the deletion of Data in accordance with clause A.3;
+
+(c) the suspension, restriction, termination, verification or blocking of any account of the User, the refusal of any service, the rejection of any payment or transaction, or any other measure taken by an operator of a Website, a payment provider, a bank or an anti-fraud, anti-bot or identity-verification system in response to the use of the Extension;
+
+(d) the accuracy, completeness, currency or lawfulness of the built-in lists, the bundled filter lists and the warning criteria, including warnings that are shown for harmless addresses and warnings that are not shown for harmful addresses;
+
+(e) the acts and omissions of Third Parties, including operators of Websites, authors of filter lists, the vendor of the Browser and the operator of the distribution platform;
+
+(f) the failure of any Protective Function to operate as described, including in the circumstances listed in clause A.10;
+
+(g) decisions made or not made by the User on the basis of information displayed by the Extension, including warnings, statistics and the outgoing-data report;
+
+(h) the transmission of a request over unencrypted HTTP in accordance with clause A.5.2(c);
+
+(i) changes to the Browser, the operating system, the Device or Websites that affect the operation of the Extension;
+
+(j) any use of the Extension contrary to clause A.14;
+
+(k) the installation or use of a version of the Extension that was modified by a person other than the Developer or obtained from a source other than the Repository or a distribution platform designated in the Repository.
+
+13.5. The Extension is provided free of charge. The Developer has no obligation to provide support, maintenance, updates, corrections or compatibility with any version of the Browser, and no obligation to keep the Extension available for installation.
+
+13.6. The Extension is not designed, tested or intended for use in any situation in which its failure, incorrect operation or unavailability could lead to death, personal injury, damage to health, or significant property, financial or environmental damage, nor as the sole means of protecting confidential information, financial assets or safety-critical systems. The User shall not rely on the Extension for such purposes.
+
+13.7. Nothing in this Policy constitutes legal, technical or security advice to the User. Statements about the legal effect of any signal or setting (including the Global Privacy Control signal) describe the purpose of the function only; their legal effect is determined exclusively by the law applicable to the respective Website.
+
+## A.14. Lawful use and responsibility of the User
+
+14.1. The User is solely responsible for ensuring that the installation of the Extension, its configuration and every action performed with it comply with (a) the laws and regulations applicable to the User, (b) the laws and regulations applicable to the Websites accessed, and (c) the terms of use of the Websites, the Browser, the distribution platform and any other service used together with the Extension.
+
+14.2. The Developer does not design, intend, endorse, encourage or authorise the use of the Extension for any unlawful purpose, including:
+
+(a) fraud, deception of any person or system, identity theft or impersonation of another person;
+
+(b) unauthorised access to any account, computer system, network or data;
+
+(c) circumvention of identity verification, age verification, anti-money-laundering checks, sanctions screening, geographic restrictions or anti-fraud measures where such circumvention is prohibited by applicable law;
+
+(d) creation or operation of accounts, transactions or traffic in breach of applicable law, including for the purpose of manipulating payments, promotions, ratings, votes or advertising metrics;
+
+(e) distribution of malicious software, unsolicited communications or content that is unlawful under applicable law;
+
+(f) infringement of the intellectual property, privacy or other rights of any person;
+
+(g) any other act or omission that is prohibited by the law applicable to the User or to the Website concerned.
+
+14.3. The Developer does not monitor, control, log or verify how, by whom or for what purpose the Extension is used, and has no technical means to do so (clause A.5.1). Any use of the Extension contrary to clause 14.2 is made solely at the User's own risk and under the User's sole responsibility. The Developer is not liable for any consequence of such use, including claims of Third Parties, fines, penalties, sanctions, the costs of legal proceedings and damage to any person.
+
+14.4. The values that the Extension transmits to Websites under clause A.5.2(a), including replaced browser, device, language and time-zone characteristics and the Global Privacy Control signal, are selected and switched on by the User. The User is solely responsible for the transmission of these values and for its consequences under the terms of use of the Websites and under applicable law.
+
+14.5. Clause A.14 does not restrict the rights granted by the GPL to run, study, copy, modify and distribute the Extension, does not constitute a further restriction within the meaning of section 10 of the GPL and does not form a condition of the licence. It states exclusively the position of the Developer with respect to responsibility for the use of the Extension.
+
+
+## A.15. Reporting security vulnerabilities
+
+15.1. A security vulnerability shall be reported privately through the security advisory function ("Report a vulnerability") of the Repository. Vulnerabilities shall not be reported through public issue trackers, forums or social media before a fix has been published.
+
+15.2. A report shall contain: (a) the version of the Extension; (b) the name and version of the Browser; (c) the steps required to reproduce the vulnerability; (d) a description of its effect.
+
+15.3. A report shall not contain Personal Data of the reporter or of any other person beyond what is strictly necessary to reproduce the vulnerability.
+
+15.4. The Developer reviews reports on a voluntary basis. This clause does not create an obligation of the Developer to respond within a particular period, to fix a vulnerability or to pay any remuneration.
+
+## A.16. Changes to this Policy
+
+16.1. The Developer may change this Policy. Each change is published in the Repository together with a new document version number and a new effective date.
+
+16.2. A changed Policy applies to the versions of the Extension stated in its header. A version of the Extension installed before the effective date of a change continues to operate as described in the Policy that applied to that version.
+
+## A.17. Contact
+
+17.1. Communications concerning this Policy shall be submitted through the Repository: security vulnerabilities in accordance with clause A.15, all other matters through the repository's issue tracker.
+
+## A.18. Languages
+
+18.1. This Policy is executed in English (Part A) and Russian (Part B). Both versions have the same content.
+
+18.2. In the event of any discrepancy between the English and the Russian version, the English version prevails.
+
+---
+
+# Часть Б. Русская версия
+
+# Browser Security — Политика безопасности и обработки данных
+
+| | |
+|---|---|
+| Версия документа | 1.1 |
+| Дата вступления в силу | 1 декабря 2026 г. |
+| Применяется к | Browser Security версии 2.0.0 и каждой последующей версии до замены настоящей Политики |
+| Языки | Английский (Часть A) и русский (Часть Б). Преимущественная версия определяется пунктом A.18 / Б.18 |
+
+## Б.1. Термины и определения
+
+В настоящей Политике используются следующие термины. Определённые термины пишутся с заглавной буквы во всех местах их употребления.
+
+1.1. **«Расширение»** — расширение браузера «Browser Security» в версии, установленной на Устройстве, включая его исходный код, входящие в него файлы данных и пользовательский интерфейс.
+
+1.2. **«Разработчик»** — Vikentii Pachovskii (Викентий Пачовский), создатель и правообладатель Расширения, а также совместно с ним каждое иное лицо, обладающее авторским правом на вклад в Расширение, указанное в исходных файлах как «Browser Security contributors». Разработчик действует как физическое лицо, а не как юридическое лицо, если последующая редакция настоящей Политики не устанавливает иное.
+
+1.3. **«Пользователь»** — физическое лицо, которое устанавливает, настраивает или использует Расширение на Устройстве.
+
+1.4. **«Устройство»** — компьютер или иное оборудование вместе с операционной системой и Браузером, на котором установлено Расширение.
+
+1.5. **«Браузер»** — веб-браузер на основе Chromium (Google Chrome, Microsoft Edge или иной совместимый браузер), в котором работает Расширение.
+
+1.6. **«Сайт»** — любая веб-страница, фрейм, скрипт или сервер, к которым обращается Пользователь или к которым выполняется обращение от имени Пользователя при работе в Браузере, за исключением страниц самого Расширения.
+
+1.7. **«Третье лицо»** — любое лицо, кроме Пользователя и Разработчика, включая владельцев и операторов Сайтов.
+
+1.8. **«Данные»** — любая информация, обрабатываемая Расширением, независимо от того, позволяет ли она определить лицо.
+
+1.9. **«Персональные данные»** — Данные, относящиеся к прямо или косвенно определённому или определяемому физическому лицу. Для целей настоящей Политики адреса (URL) и имена хостов Сайтов, посещённых Пользователем, считаются Персональными данными.
+
+1.10. **«Обработка»** — любое действие с Данными, включая чтение, запись, хранение, изменение, передачу и удаление.
+
+1.11. **«Локальное хранилище»** — область хранения `chrome.storage.local`, выделяемая Браузером Расширению на Устройстве.
+
+1.12. **«Сеансовое хранилище»** — область хранения `chrome.storage.session`, выделяемая Браузером Расширению на Устройстве и хранимая только в оперативной памяти.
+
+1.13. **«Оперативная память»** — рабочая память фонового компонента (service worker) и контент-скриптов Расширения, освобождаемая при остановке соответствующего компонента.
+
+1.14. **«Защитная функция»** — функция Расширения, описанная в пункте Б.9.
+
+1.15. **«Модуль»** — группа Защитных функций, которую Пользователь включает или выключает как единое целое в настройках Расширения.
+
+1.16. **«Репозиторий»** — репозиторий исходного кода Расширения по адресу https://github.com/ppvikentiy/browser-security либо иное место, указанное Разработчиком в этом Репозитории как его преемник.
+
+## Б.2. Статус и область действия Политики
+
+2.1. Настоящая Политика описывает: (а) какие Данные обрабатывает Расширение, с какой целью, где и в течение какого срока; (б) какие Данные Расширение передаёт и кому; (в) какие риски устраняют Защитные функции и какие риски они не устраняют; (г) ответственность Пользователя за законное использование Расширения; (д) порядок сообщения об уязвимостях.
+
+2.2. Настоящая Политика распространяется исключительно на Обработку, выполняемую Расширением. Она не распространяется на Обработку, выполняемую Браузером, операционной системой, другими расширениями, Сайтами и платформой распространения, с которой установлено Расширение (например, Chrome Web Store). Обработка каждым из них регулируется их собственными условиями.
+
+2.3. Настоящая Политика является информационным описанием работы Расширения. Она не является договором между Разработчиком и Пользователем, не предоставляет Пользователю лицензию и не расширяет и не ограничивает права, предоставленные Стандартной общественной лицензией GNU версии 3 (далее — «GPL»), на условиях которой распространяется Расширение. При противоречии между настоящей Политикой и GPL в части использования, копирования, изменения или распространения Расширения применяется GPL.
+
+2.4. Описания в настоящей Политике соответствуют исходному коду версии Расширения, указанной в заголовке. Если Пользователь устанавливает изменённую версию Расширения, не опубликованную Разработчиком, настоящая Политика к такой версии не применяется.
+
+## Б.3. Данные, обрабатываемые Расширением
+
+3.1. Расширение обрабатывает только Данные, перечисленные в пунктах 3.2–3.4. Иные Данные Расширение не обрабатывает.
+
+3.2. **Данные в Локальном хранилище.**
+
+| № | Данные | Цель | Срок хранения | Удаление |
+|---|---|---|---|---|
+| 3.2.1 | Настройки: состояние каждого Модуля и параметра, значения профиля подмены, списки доменов и CSS-селекторов, введённые Пользователем | Применение конфигурации, выбранной Пользователем | До изменения настроек Пользователем или удаления Расширения | Сброс Модуля в настройках; удаление Расширения |
+| 3.2.2 | Статистика: для каждого хоста Сайта, на котором сработала Защитная функция, — число срабатываний по категориям, имена перехваченных интерфейсов (например, `canvas.read`) и время последнего обновления | Отображение Пользователю частоты срабатывания Защитных функций | Хранится не более 300 хостов; при превышении удаляются хосты, обновлявшиеся раньше остальных; записи, не обновлявшиеся 30 дней, удаляются при следующем запуске фонового компонента Расширения | Кнопка «Очистить статистику»; удаление Расширения |
+
+3.3. **Данные в Сеансовом хранилище.** Браузер очищает Сеансовое хранилище при закрытии Браузера, а также при обновлении, перезагрузке, отключении или удалении Расширения.
+
+| № | Данные | Цель | Срок хранения |
+|---|---|---|---|
+| 3.3.1 | Идентификатор и полный адрес (URL) каждой вкладки, приостановленной Пользователем | Приостановка Защитных функций в этой вкладке | До изменения адреса вкладки (изменение только части после `#` изменением адреса не является), закрытия вкладки или очистки Сеансового хранилища |
+| 3.3.2 | Идентификатор вкладки, адрес страницы без части после `#` и состояние скрытия предупреждения | Сохранение скрытия предупреждения, выбранного Пользователем | До закрытия вкладки или очистки Сеансового хранилища; не более 50 записей на вкладку |
+| 3.3.3 | Число перенаправлений и смен хоста при последнем переходе каждой вкладки | Оценка признака перенаправлений для предупреждения о подозрительном адресе | До следующего перехода во вкладке, её закрытия или очистки Сеансового хранилища |
+| 3.3.4 | Счётчики срабатываний защиты по вкладкам | Отображение числа на значке Расширения | До следующего перехода во вкладке, её закрытия или очистки Сеансового хранилища |
+| 3.3.5 | Отчёт об исходящих данных (только при включённом Модуле «Исходящие данные»): хост страницы, хост получателя, имена (не значения) передаваемых полей, категории, определённые по этим именам, тип и метод запроса, размер в байтах, если он известен, число попыток и время | Отображение Пользователю, какие имена полей и на какие хосты пыталась отправить страница | 30 минут с последней попытки (удаляется не позднее следующего чтения или записи отчёта после истечения срока); не более 100 записей на вкладку; удаляется при закрытии вкладки или очистке Сеансового хранилища |
+| 3.3.6 | Имена хостов, для которых не удалось автоматическое соединение по HTTPS | Открытие этих хостов по HTTP до конца сеанса Браузера | До очистки Сеансового хранилища; не более 500 хостов |
+| 3.3.7 | Идентификаторы документов Браузера или ключевой хеш (HMAC-SHA-256) адреса документа вместе с признаком «да/нет» совместимости, вычисленным по Content Security Policy документа | Решение о возможности защиты воркеров документа | До очистки Сеансового хранилища; не более 1024 записей |
+| 3.3.8 | Ключевые хеши адресов скриптов воркеров и созданные для них временные адреса `blob:` | Использование одного защищённого воркера несколькими вкладками одного Сайта | До очистки Сеансового хранилища; не более 512 записей |
+| 3.3.9 | Случайно сформированный 256-битный ключ | Вычисление значений для каждого Сайта в режиме отпечатка «на сеанс» | До очистки Сеансового хранилища |
+| 3.3.10 | Текст CSS-правил, вставленных для скрытия рекламных элементов, с идентификаторами вкладки, фрейма и документа | Удаление этих правил при изменении конфигурации | До закрытия вкладки или очистки Сеансового хранилища; не более 4000 записей |
+
+Пользователь в любой момент удаляет отчёт, указанный в 3.3.5, кнопкой «Очистить отчёт сеанса».
+
+3.4. **Данные, обрабатываемые только в Оперативной памяти.** Расширение в процессе работы читает следующие Данные и не записывает их в Локальное или Сеансовое хранилище, кроме случаев, указанных в пунктах 3.2 и 3.3:
+
+(а) адреса вкладок и фреймов — для определения Сайта, к которому применяются настройки, приостановка и исключения;
+
+(б) заголовки ответов документов и фреймов, из которых оценивается только заголовок `Content-Security-Policy` в соответствии с 3.3.7;
+
+(в) события перенаправлений и ошибок перехода документов верхнего уровня, включая исходный адрес `http://` перехода, повышенного Расширением до HTTPS, — для выполнения возврата, описанного в подпункте Б.5.2(в); такой адрес используется только в течение 60 секунд после повышения и удаляется при его использовании, при закрытии вкладки или при остановке фонового компонента;
+
+(г) имена хостов последних четырёх документов верхнего уровня каждой вкладки — для проверки происхождения статистики, сообщаемой страницей;
+
+(д) конфигурация и статистика, которыми обмениваются компоненты Расширения;
+
+(е) при включённом Модуле «Исходящие данные» — метаданные исходящих запросов, перечисленные в 3.3.5, до их сохранения;
+
+(ж) при использовании Пользователем помощника копирования — видимый текст выбранного Пользователем элемента, который записывается в буфер обмена и не сохраняется;
+
+(з) исходные значения, возвращаемые интерфейсами, которые подменяет Защитная функция; эти значения читаются только для сохранения стандартного поведения интерфейсов при ошибках и сразу отбрасываются;
+
+(и) номер основной версии Браузера, используемый для вычисления значений профиля браузера по умолчанию; эти значения хранятся в составе настроек по 3.2.1.
+
+Оперативная память освобождается при остановке соответствующего компонента. Браузер останавливает фоновый компонент после периода бездействия.
+
+## Б.4. Данные, которые не обрабатываются
+
+4.1. Расширение не читает, не записывает, не хранит и не передаёт:
+
+(а) значения, введённые в поля форм, включая пароли, номера платёжных карт, адреса электронной почты и номера телефонов;
+
+(б) содержимое веб-страниц, тела запросов и ответов, файлы и потоки данных;
+
+(в) cookies, токены аутентификации и учётные данные Браузера;
+
+(г) историю посещений Браузера, за исключением Данных, перечисленных в пункте Б.3;
+
+(д) содержимое буфера обмена (Расширение записывает в буфер обмена только по команде Пользователя через помощник копирования и никогда не читает его);
+
+(е) географическое местоположение Пользователя, изображение камеры, звук микрофона и содержимое экрана;
+
+(ж) любые аппаратные или программные идентификаторы Устройства; номер версии Браузера по подпункту Б.3.4(и) идентификатором в смысле настоящего подпункта не является.
+
+4.2. Расширение не создаёт идентификаторов Пользователя или Устройства и не использует `chrome.storage.sync`; Расширение не синхронизирует Данные между Устройствами.
+
+## Б.5. Передача Данных
+
+5.1. **Отсутствие передачи Разработчику и Третьим лицам.** Расширение не передаёт никакие Данные Разработчику, на серверы, эксплуатируемые Разработчиком или от его имени, а также Третьим лицам в интересах Разработчика. Расширение не содержит функций телеметрии, аналитики, рекламы, отчётов об ошибках, удалённой конфигурации или загрузки удалённого кода. Списки фильтров, используемые Расширением, входят в установочный пакет и изменяются только установкой новой версии Расширения.
+
+5.2. **Сетевые действия в отношении Сайтов.** В ходе работы Пользователя в Браузере и только в отношении Сайтов, к которым обращается Пользователь, Расширение выполняет следующие сетевые действия:
+
+(а) **Изменение запросов.** В зависимости от включённых Модулей Расширение добавляет, удаляет или изменяет заголовки запросов `User-Agent`, `Sec-CH-UA-*`, `Accept-Language`, `Referer` и `Sec-GPC`; удаляет из адресов страниц параметры, перечисленные в его исходном коде (например, `utm_source`, `fbclid`, `gclid`), до отправки запроса; блокирует запросы; меняет протокол переходов верхнего уровня с HTTP на HTTPS. Подменные значения, заданные Пользователем, при этом передаются Сайтам.
+
+(б) **Проверка скрипта воркера.** Когда Сайт запускает скрипт воркера, защищаемый Расширением, Расширение отправляет один дополнительный запрос `GET` этого скрипта к тому же источнику (origin), что и страница, с cookies этого источника, чтобы прочитать собственную политику безопасности скрипта. Иные Данные с этим запросом не передаются.
+
+(в) **Возврат на HTTP.** Если включено автоматическое повышение до HTTPS и соединение по HTTPS с хостом не удалось, Расширение однократно открывает исходный адрес `http://`, если только причиной неудачи не является одно из следующего: отмена или замена перехода; блокировка запроса Браузером или расширением; ошибка разрешения имени хоста; отсутствие или смена сетевого подключения; недоступность адреса; ошибка прокси. Расширение не открывает адрес `http://`, если за это время Пользователь перешёл во вкладке на другой адрес или если хост уже открывался по HTTP на основании настоящего подпункта в течение того же сеанса Браузера. Запрос при этом передаётся без шифрования так же, как он передавался бы без Расширения.
+
+5.3. **Браузер и платформа.** Браузер и платформа распространения могут сами передавать сведения об установленных расширениях (например, для проверки обновлений). Такая передача выполняется Браузером и платформой, а не Расширением, и находится вне области действия настоящей Политики (пункт 2.2).
+
+## Б.6. Изменение общих настроек Браузера
+
+6.1. При включении Пользователем соответствующего параметра Расширение изменяет через интерфейс `chrome.privacy` следующие общие настройки Браузера: (а) политику обработки IP-адресов WebRTC; (б) аудит гиперссылок (`<a ping>`); (в) сетевое прогнозирование.
+
+6.2. Эти настройки действуют во всех вкладках независимо от приостановки и исключений. Расширение прекращает управление каждой настройкой при выключении Пользователем соответствующего параметра или общего выключателя.
+
+6.3. Другие расширения и административные политики Браузера могут иметь приоритет перед Расширением. Текущее состояние управления отображается в настройках Расширения.
+
+## Б.7. Контроль доступа к хранимым Данным
+
+7.1. Доступ к Локальному хранилищу ограничен доверенными контекстами Расширения (`TRUSTED_CONTEXTS`). Сайты и контент-скрипты прочитать его не могут.
+
+7.2. Запись в Локальное и Сеансовое хранилище выполняет только фоновый компонент Расширения. Команды изменения настроек, статистики и хранимого состояния принимаются только от страниц собственного интерфейса Расширения.
+
+7.3. Данные, которыми обмениваются компоненты Расширения внутри веб-страницы, передаются по закрытому каналу сообщений, аутентифицированному HMAC-SHA-256 со случайным ключом, создаваемым для каждого документа, и защищённому от повторной отправки. Конфигурация не публикуется через общедоступные события DOM или глобальные переменные.
+
+## Б.8. Права и средства управления Пользователя
+
+8.1. Пользователь вправе в любой момент: (а) выключить любой Модуль или Расширение целиком; (б) приостановить Расширение для вкладки; (в) исключить Сайт; (г) очистить статистику; (д) очистить отчёт об исходящих данных; (е) удалить Расширение.
+
+8.2. При удалении Расширения Браузер удаляет Локальное и Сеансовое хранилища Расширения. При закрытии Браузера удаляется Сеансовое хранилище.
+
+8.3. Поскольку Разработчик не получает Данные (пункт 5.1), Разработчик не располагает Данными, относящимися к Пользователю, и не может предоставить, исправить или удалить такие Данные по запросу. Все Данные, описанные в настоящей Политике, находятся на Устройстве и под контролем Пользователя.
+
+## Б.9. Защитные функции
+
+9.1. Каждая Защитная функция действует только при одновременном выполнении условий: (а) Расширение включено; (б) включены соответствующие Модуль и параметр; (в) вкладка не приостановлена; (г) Сайт не исключён. Для общих настроек Браузера применяется пункт Б.6.2.
+
+9.2. Защитные функции:
+
+| № | Устраняемый риск | Защитная функция | Модуль |
+|---|---|---|---|
+| 9.2.1 | Определение Сайтом перехода Пользователя в другую вкладку или окно | Скрывает состояние видимости и фокуса окна и документа и подавляет соответствующие события окна, документа и — если они вызваны сменой окна — элементов страницы | Фокус и видимость |
+| 9.2.2 | Пассивная идентификация Браузера по его техническим характеристикам | Подменяет значения, возвращаемые интерфейсами, перечисленными в технической документации (экран, окно, процессор, память, батарея, производитель WebGL, пиксельные данные Canvas и OffscreenCanvas, часовой пояс, navigator, Client Hints, языки, шрифты, сетевое соединение, аудио, голоса), в том числе в скриптах воркеров, к которым не применяется подпункт Б.10.1(з) | Цифровой отпечаток |
+| 9.2.3 | Отправка публичным Сайтом запросов к устройствам и сервисам локальной сети Пользователя | Блокирует запросы публичных Сайтов к адресам loopback, частных сетей, link-local, CGNAT и unique-local | Локальная сеть |
+| 9.2.4 | Раскрытие локальных IP-адресов через WebRTC | Применяет политику Браузера по обработке IP-адресов в WebRTC | WebRTC |
+| 9.2.5 | Реклама, рекламные окна и запросы к известным сервисам отслеживания | Блокирует запросы к хостам из встроенных списков и включённых в пакет списков EasyList и EasyPrivacy, скрывает рекламные элементы, ограничивает окна, открытые без недавнего действия пользователя | Реклама и окна; Приватность |
+| 9.2.6 | Идентификаторы отслеживания в адресах страниц | Удаляет параметры, перечисленные в исходном коде, из адресов страниц и фреймов | Приватность |
+| 9.2.7 | Передача адреса перехода, ping-аудит ссылок и предварительные соединения | Удаляет заголовок `Referer`; отключает аудит гиперссылок и сетевое прогнозирование | Приватность |
+| 9.2.8 | Продажа или передача Персональных данных Сайтами в юрисдикциях, признающих сигнал Global Privacy Control | Отправляет `Sec-GPC: 1` и устанавливает `navigator.globalPrivacyControl = true`. Юридическое значение сигнала определяется правом, применимым к Сайту, а не Расширением | Приватность |
+| 9.2.9 | Незашифрованные соединения с Сайтами, поддерживающими HTTPS | Открывает адреса `http://` верхнего уровня по HTTPS с учётом возврата по подпункту Б.5.2(в) | Подозрительные сайты |
+| 9.2.10 | Доступ Сайтов к хранилищам, камере, микрофону, захвату экрана и местоположению | Возвращает отказ соответствующим интерфейсам | Устройства и данные |
+| 9.2.11 | Передача паролей или данных платёжных карт на хост, отличный от хоста страницы | Фиксирует попытку в отчёте об исходящих данных, показывает предупреждение и по указанию Пользователя блокирует будущие запросы к этому хосту | Исходящие данные |
+| 9.2.12 | Переход по адресам с признаками, характерными для фишинга | Показывает предупреждение на основании признаков адреса | Подозрительные сайты |
+
+## Б.10. Исключения
+
+10.1. Расширение не устраняет следующие риски, и Разработчик не заявляет, что Расширение их предотвращает:
+
+(а) идентификацию Пользователя или Устройства по IP-адресу, DNS-запросам, характеристикам TLS или HTTP/2 и иным характеристикам сетевого уровня;
+
+(б) идентификацию скриптом, специально предназначенным для обнаружения Защитных функций, в том числе путём анализа дескрипторов свойств, временных характеристик, геометрии раскладки или повторных чтений; Защитные функции не гарантируют анонимность и не скрывают автоматизированное использование Браузера;
+
+(в) получение исходных значений скриптами Сайта, выполненными до поступления конфигурации Расширения на страницу;
+
+(г) вредоносное программное обеспечение, эксплойты, фишинговое содержимое и мошеннические Сайты; Расширение не использует репутационные базы и не анализирует файлы, сертификаты и содержимое страниц; предупреждения по 9.2.12 основаны только на адресе и могут отсутствовать для вредоносных адресов и появляться для безопасных;
+
+(д) имена хостов, разрешающиеся в адреса локальной сети (DNS rebinding);
+
+(е) Данные, которые Пользователь сам отправляет Сайту, в том числе на собственный хост Сайта; отчёт об исходящих данных фиксирует попытки, определённые только по именам полей, и не подтверждает доставку;
+
+(ж) cookies, данные хранилищ Сайтов, созданные до включения Модуля «Устройства и данные», серверное отслеживание и обмен Данными между Сайтами;
+
+(з) service worker, вложенные воркеры, воркеры, созданные до включения Защитных функций, и воркеры документов, политика безопасности которых не допускает защиту;
+
+(и) правила списков фильтров, кроме правил по хосту;
+
+(к) другие расширения браузера, Браузер, операционную систему и Устройство, в том числе в случае их компрометации.
+
+10.2. Защитная функция, выключенная, приостановленная или исключённая в соответствии с пунктом 9.1, не обеспечивает защиту.
+
+## Б.11. Меры безопасности
+
+11.1. Разработчик реализовал в Расширении следующие меры:
+
+(а) разделение привилегий: только фоновый компонент обладает разрешениями Расширения и записывает хранимые Данные; скрипты, выполняемые в контексте веб-страниц, не имеют доступа к интерфейсам Расширения;
+
+(б) проверка отправителя каждого внутреннего сообщения, проверка и ограничение размера каждого поля;
+
+(в) аутентифицированный канал сообщений, описанный в пункте 7.3;
+
+(г) приём статистики только для хостов, действительно показанных во вкладке-отправителе;
+
+(д) отображение предупреждений на странице в закрытом Shadow DOM;
+
+(е) отсутствие динамического выполнения кода (`eval`, `new Function`) и вставки HTML (`innerHTML`); страницы Расширения работают под стандартной Content Security Policy Manifest V3;
+
+(ж) ограничения размера и срока хранения для всех хранимых Данных (пункты 3.2 и 3.3);
+
+(з) воспроизводимая сборка и побайтовая проверка установочного пакета на соответствие исходному коду.
+
+11.2. Пункт 11.1 описывает меры, а не результаты. Применяется пункт Б.13.
+
+## Б.12. Разрешения
+
+12.1. Разрешения, запрашиваемые Расширением, и назначение каждого из них перечислены в [README-RU.md, раздел 2](README-RU.md#2-состав-пакета-и-разрешения). Расширение использует каждое разрешение только для целей, указанных там и в настоящей Политике.
+
+12.2. Установочный пакет, опубликованный для общего использования, не запрашивает разрешение `declarativeNetRequestFeedback`.
+
+## Б.13. Отказ от гарантий и ограничение ответственности
+
+13.1. Расширение распространяется на условиях GPL. В соответствии с разделами 15 и 16 GPL: НА РАСШИРЕНИЕ НЕ ПРЕДОСТАВЛЯЕТСЯ НИКАКИХ ГАРАНТИЙ В ПРЕДЕЛАХ, ДОПУСКАЕМЫХ ПРИМЕНИМЫМ ПРАВОМ. РАСШИРЕНИЕ ПРЕДОСТАВЛЯЕТСЯ «КАК ЕСТЬ» БЕЗ КАКИХ-ЛИБО ГАРАНТИЙ, ЯВНЫХ ИЛИ ПОДРАЗУМЕВАЕМЫХ, ВКЛЮЧАЯ, НО НЕ ОГРАНИЧИВАЯСЬ, ПОДРАЗУМЕВАЕМЫЕ ГАРАНТИИ ТОВАРНОЙ ПРИГОДНОСТИ И ПРИГОДНОСТИ ДЛЯ ОПРЕДЕЛЁННОЙ ЦЕЛИ. ВЕСЬ РИСК, СВЯЗАННЫЙ С КАЧЕСТВОМ И РАБОТОЙ РАСШИРЕНИЯ, НЕСЁТ ПОЛЬЗОВАТЕЛЬ. НИ ПРИ КАКИХ ОБСТОЯТЕЛЬСТВАХ, ЕСЛИ ИНОЕ НЕ ТРЕБУЕТСЯ ПРИМЕНИМЫМ ПРАВОМ ИЛИ НЕ СОГЛАСОВАНО В ПИСЬМЕННОЙ ФОРМЕ, РАЗРАБОТЧИК НЕ НЕСЁТ ОТВЕТСТВЕННОСТИ ПЕРЕД ПОЛЬЗОВАТЕЛЕМ ЗА УБЫТКИ, ВКЛЮЧАЯ ЛЮБЫЕ ОБЩИЕ, СПЕЦИАЛЬНЫЕ, СЛУЧАЙНЫЕ ИЛИ КОСВЕННЫЕ УБЫТКИ, ВОЗНИКШИЕ В СВЯЗИ С ИСПОЛЬЗОВАНИЕМ ИЛИ НЕВОЗМОЖНОСТЬЮ ИСПОЛЬЗОВАНИЯ РАСШИРЕНИЯ.
+
+13.2. Ни одно положение настоящей Политики, включая описания Защитных функций и мер безопасности, не является гарантией, гарантией результата или обязательством, что Расширение предотвратит какой-либо конкретный риск.
+
+13.3. Ничто в настоящей Политике не исключает и не ограничивает ответственность, которая не может быть исключена или ограничена в соответствии с применимым правом. Если применимое право не допускает ограничения ответственности в полном объёме, ответственность Разработчика ограничивается минимальным объёмом, допускаемым этим правом.
+
+13.4. Без ограничения пункта 13.1 Разработчик не несёт ответственности за какие-либо убытки, ущерб, расходы или требования любого рода, возникшие вследствие или в связи с:
+
+(а) недоступностью, неработоспособностью, неполной загрузкой или некорректным отображением любого Сайта, в том числе в результате блокировки запросов, удаления параметров адреса, изменения заголовков запросов, подмены значений интерфейсов, ограничения хранилищ или повышения протокола;
+
+(б) утратой, повреждением или несохранением любых данных, включая данные, которые Сайт не смог сохранить из-за Защитной функции, а также удалением Данных в соответствии с пунктом Б.3;
+
+(в) приостановлением, ограничением, прекращением, проверкой или блокировкой любой учётной записи Пользователя, отказом в предоставлении любой услуги, отклонением любого платежа или операции либо иной мерой, принятой оператором Сайта, платёжным сервисом, банком или системой противодействия мошенничеству, ботам или системой проверки личности в ответ на использование Расширения;
+
+(г) точностью, полнотой, актуальностью или законностью встроенных списков, включённых в пакет списков фильтров и критериев предупреждений, в том числе предупреждениями, показанными для безопасных адресов, и отсутствием предупреждений для вредоносных адресов;
+
+(д) действиями и бездействием Третьих лиц, включая операторов Сайтов, авторов списков фильтров, производителя Браузера и оператора платформы распространения;
+
+(е) неработоспособностью любой Защитной функции в соответствии с описанием, в том числе в обстоятельствах, перечисленных в пункте Б.10;
+
+(ж) решениями, принятыми или не принятыми Пользователем на основании информации, отображаемой Расширением, включая предупреждения, статистику и отчёт об исходящих данных;
+
+(з) передачей запроса по незашифрованному протоколу HTTP в соответствии с подпунктом Б.5.2(в);
+
+(и) изменениями Браузера, операционной системы, Устройства или Сайтов, влияющими на работу Расширения;
+
+(к) любым использованием Расширения в нарушение пункта Б.14;
+
+(л) установкой или использованием версии Расширения, изменённой лицом, не являющимся Разработчиком, или полученной не из Репозитория и не с платформы распространения, указанной в Репозитории.
+
+13.5. Расширение предоставляется безвозмездно. Разработчик не обязан оказывать поддержку, сопровождение, выпускать обновления и исправления, обеспечивать совместимость с какой-либо версией Браузера и сохранять доступность Расширения для установки.
+
+13.6. Расширение не разработано, не испытано и не предназначено для использования в любой ситуации, в которой его отказ, некорректная работа или недоступность могут повлечь смерть, телесные повреждения, вред здоровью либо значительный имущественный, финансовый или экологический ущерб, а также в качестве единственного средства защиты конфиденциальной информации, финансовых активов или систем, критичных для безопасности. Пользователь не должен полагаться на Расширение в таких целях.
+
+13.7. Ничто в настоящей Политике не является юридической, технической или консультацией по безопасности для Пользователя. Положения о юридическом значении какого-либо сигнала или настройки (включая сигнал Global Privacy Control) описывают только назначение функции; их юридическое значение определяется исключительно правом, применимым к соответствующему Сайту.
+
+## Б.14. Законное использование и ответственность Пользователя
+
+14.1. Пользователь самостоятельно и единолично отвечает за то, чтобы установка Расширения, его настройка и каждое действие, совершаемое с его помощью, соответствовали: (а) законодательству, применимому к Пользователю; (б) законодательству, применимому к посещаемым Сайтам; (в) условиям использования Сайтов, Браузера, платформы распространения и любых иных сервисов, используемых вместе с Расширением.
+
+14.2. Разработчик не предназначает, не одобряет, не поощряет и не разрешает использование Расширения в каких-либо незаконных целях, включая:
+
+(а) мошенничество, введение в заблуждение любого лица или системы, хищение личных данных или выдачу себя за другое лицо;
+
+(б) неправомерный доступ к любой учётной записи, компьютерной системе, сети или данным;
+
+(в) обход проверки личности, проверки возраста, процедур противодействия легализации преступных доходов, санкционных проверок, географических ограничений или мер противодействия мошенничеству, если такой обход запрещён применимым правом;
+
+(г) создание или использование учётных записей, операций или трафика в нарушение применимого права, в том числе с целью манипулирования платежами, акциями, рейтингами, голосованиями или показателями рекламы;
+
+(д) распространение вредоносного программного обеспечения, нежелательных сообщений или материалов, незаконных по применимому праву;
+
+(е) нарушение интеллектуальных прав, права на неприкосновенность частной жизни или иных прав любого лица;
+
+(ж) любое иное действие или бездействие, запрещённое правом, применимым к Пользователю или к соответствующему Сайту.
+
+14.3. Разработчик не отслеживает, не контролирует, не регистрирует и не проверяет, как, кем и с какой целью используется Расширение, и не имеет для этого технической возможности (пункт Б.5.1). Любое использование Расширения в противоречие пункту 14.2 осуществляется исключительно на риск и под единоличную ответственность Пользователя. Разработчик не несёт ответственности за любые последствия такого использования, включая требования Третьих лиц, штрафы, пени, санкции, судебные расходы и вред, причинённый любому лицу.
+
+14.4. Значения, которые Расширение передаёт Сайтам по подпункту Б.5.2(а), включая подменённые характеристики браузера, устройства, языка и часового пояса, а также сигнал Global Privacy Control, выбираются и включаются Пользователем. Пользователь единолично отвечает за передачу этих значений и её последствия в соответствии с условиями использования Сайтов и применимым правом.
+
+14.5. Пункт Б.14 не ограничивает права, предоставленные GPL, на запуск, изучение, копирование, изменение и распространение Расширения, не является дополнительным ограничением в смысле раздела 10 GPL и не является условием лицензии. Он выражает исключительно позицию Разработчика в отношении ответственности за использование Расширения.
+
+
+## Б.15. Сообщение об уязвимостях
+
+15.1. Об уязвимости сообщается в закрытом порядке через функцию security advisories («Report a vulnerability») Репозитория. До публикации исправления об уязвимостях не сообщается через публичные трекеры задач, форумы и социальные сети.
+
+15.2. Сообщение должно содержать: (а) версию Расширения; (б) наименование и версию Браузера; (в) шаги, необходимые для воспроизведения уязвимости; (г) описание её последствий.
+
+15.3. Сообщение не должно содержать Персональные данные отправителя или иных лиц сверх строго необходимых для воспроизведения уязвимости.
+
+15.4. Разработчик рассматривает сообщения добровольно. Настоящий пункт не создаёт обязанности Разработчика ответить в определённый срок, устранить уязвимость или выплатить вознаграждение.
+
+## Б.16. Изменение Политики
+
+16.1. Разработчик вправе изменять настоящую Политику. Каждое изменение публикуется в Репозитории с новым номером версии документа и новой датой вступления в силу.
+
+16.2. Изменённая Политика применяется к версиям Расширения, указанным в её заголовке. Версия Расширения, установленная до даты вступления изменения в силу, продолжает работать так, как описано в Политике, применявшейся к этой версии.
+
+## Б.17. Порядок обращений
+
+17.1. Обращения, касающиеся настоящей Политики, направляются через Репозиторий: об уязвимостях — в порядке пункта Б.15, по остальным вопросам — через трекер задач репозитория.
+
+## Б.18. Языки
+
+18.1. Настоящая Политика составлена на английском (Часть A) и русском (Часть Б) языках. Обе версии имеют одинаковое содержание.
+
+18.2. При расхождении между английской и русской версиями преимущественную силу имеет английская версия.
