@@ -1,5 +1,5 @@
 MICROSOFT EDGE ADD-ONS — STORE LISTING
-Browser Security Shield 2.0.0
+Browser Security Shield 2.0.1
 
 === NAME ===
 Browser Security Shield

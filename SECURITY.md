@@ -4,7 +4,7 @@
 |---|---|
 | Document version | 1.6 |
 | Effective date | 1 December 2026 |
-| Applies to | Browser Security Shield, version 2.0.0 and every later version until this Policy is replaced |
+| Applies to | Browser Security Shield, version 2.0.1 and every later version until this Policy is replaced |
 | Languages | English (Part A) and Russian (Part B). Clause A.18 / Б.18 determines which version prevails |
 
 Русская версия — [Часть Б](#часть-б-русская-версия).
@@ -381,7 +381,7 @@ Volatile Memory is released when the respective component stops. The Browser sto
 |---|---|
 | Версия документа | 1.6 |
 | Дата вступления в силу | 1 декабря 2026 г. |
-| Применяется к | Browser Security Shield версии 2.0.0 и каждой последующей версии до замены настоящей Политики |
+| Применяется к | Browser Security Shield версии 2.0.1 и каждой последующей версии до замены настоящей Политики |
 | Языки | Английский (Часть A) и русский (Часть Б). Преимущественная версия определяется пунктом A.18 / Б.18 |
 
 ## Б.1. Термины и определения

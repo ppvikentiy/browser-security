@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Browser Security Shield",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "minimum_chrome_version": "120",
   "homepage_url": "https://github.com/ppvikentiy/browser-security",
   "description": "Modular privacy shield: fingerprint spoofing, ad & tracker blocking, link cleaning, local-network protection, HTTPS upgrade, GPC.",

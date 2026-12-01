@@ -1,4 +1,4 @@
-# Build instructions — Browser Security Shield 2.0.0
+# Build instructions — Browser Security Shield 2.0.1
 
 Source code: https://github.com/ppvikentiy/browser-security
 License: GNU GPL v3
@@ -19,7 +19,7 @@ License: GNU GPL v3
 
    ```
    dist/browser-security/            unpacked extension
-   dist/browser-security-2.0.0.zip   the uploaded package
+   dist/browser-security-2.0.1.zip   the uploaded package
    ```
 
 5. The build copies `manifest.json`, `LICENSE`, `README*.md`, `SECURITY.md`, `THIRD-PARTY-NOTICES.md` and the folders `src/`, `ui/`, `assets/`, `rulesets/`. The only change it makes is in `manifest.json`: the development-only permission `declarativeNetRequestFeedback` is removed.

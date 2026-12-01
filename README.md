@@ -2,7 +2,7 @@
 
 Chrome/Edge extension (Manifest V3, Chromium ≥ 120) for privacy protection: suppression of focus signals, fingerprint spoofing, restrictions on local-network and device access, ad and tracker filtering, link cleaning, HTTPS upgrade, Global Privacy Control, an outgoing-data report and warnings about suspicious addresses.
 
-- Version: 2.0.0
+- Version: 2.0.1
 - Creator: Vikentii Pachovskii
 - Repository: https://github.com/ppvikentiy/browser-security
 - License: GNU GPL v3 ([LICENSE](LICENSE)); third-party components — [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)
@@ -822,6 +822,8 @@ Exports:
 ## 15. Version history
 
 Detailed per-version notes are maintained in Russian in [README-RU.md, section 15](README-RU.md#15-история-версий). Summary of changes after 2.0.0:
+
+- 2.0.1: the outgoing-data report applies the limit of 32 names per transmission to every source and always marks overflowing records as incomplete; WebSocket connection query names are recorded only when the connection opens; security policy 1.6.
 
 - Focus protection suppresses element focus events only on window switches; in-page focus and `element.focus()` work.
 - Wrappers render native `toString` text; wrapped constructors keep `prototype.constructor`.
