@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Document version | 1.5 |
+| Document version | 1.6 |
 | Effective date | 1 December 2026 |
 | Applies to | Browser Security Shield, version 2.0.0 and every later version until this Policy is replaced |
 | Languages | English (Part A) and Russian (Part B). Clause A.18 / Б.18 determines which version prevails |
@@ -78,7 +78,7 @@ In this Policy the following terms have the following meanings. Defined terms ar
 | 3.3.2 | The tab identifier, the page address without the fragment, and the dismissal state of a warning | To keep a warning hidden after the User dismissed it | Until the tab is closed or Session Storage is cleared; at most 50 entries per tab |
 | 3.3.3 | The number of redirects and host changes during the last navigation of each tab | To evaluate the redirect signal of the suspicious-address warning | Until the next navigation of the tab, until the tab is closed or Session Storage is cleared |
 | 3.3.4 | Per-tab counters of protection actions | To display the number on the Extension icon | Until the next navigation of the tab, until the tab is closed or Session Storage is cleared |
-| 3.3.5 | Outgoing-data report (only while the "Outgoing data" Module is on): the host of the page, the host of the recipient, at most 32 names (not values) of transmitted fields per record, the categories derived under clause 3.4(f)(6), the kind of transmission (`fetch`, `xhr`, `beacon`, `form`, `websocket`, `eventsource`, `image`), the method (for HTTP requests, the HTTP method; for messages sent over a WebSocket connection, `SEND`), the size in bytes determined under clause 3.4(f)(7), an indication that the record is incomplete in the cases listed in clause 3.4(f)(5), the number of attempts and the time | To display to the User which field names a page attempted to send and to which hosts | 30 minutes from the last attempt (deleted no later than the next read or write of the report after that period); at most 100 entries per tab; deleted when the tab is closed or Session Storage is cleared |
+| 3.3.5 | Outgoing-data report (only while the "Outgoing data" Module is on): the host of the page, the host of the recipient, the names (not values) of the transmitted fields determined under clause 3.4(f), at most 32 per record, the categories determined under clause 3.4(f)(6), the kind of transmission (`fetch`, `xhr`, `beacon`, `form`, `websocket`, `eventsource`, `image`), the method (for HTTP requests, the HTTP method; for messages sent over a WebSocket connection, `SEND`), the size determined under clause 3.4(f)(7), an indication that the record is incomplete in the cases listed in clause 3.4(f)(5), the number of attempts and the time. Each record describes the transmissions of one tab that have the same host of the page, host of the recipient, names, categories, kind, method and script origin; such transmissions are combined into one record whose number of attempts is increased and whose size is the sum of their sizes (unknown if any size is unknown); a record therefore never contains more than 32 names | To display to the User which field names a page attempted to send and to which hosts | 30 minutes from the last attempt (deleted no later than the next read or write of the report after that period); at most 100 entries per tab; deleted when the tab is closed or Session Storage is cleared |
 | 3.3.6 | Host names for which an automatic HTTPS connection failed | To open those hosts over HTTP for the rest of the Browser session | Until Session Storage is cleared; at most 500 hosts |
 | 3.3.7 | Browser document identifiers, or a keyed hash (HMAC-SHA-256) of the document address, together with a yes/no compatibility flag derived from the document's Content Security Policy | To decide whether worker scripts of the document may be protected | Until Session Storage is cleared; at most 1,024 entries |
 | 3.3.8 | Keyed hashes of worker script addresses and the temporary `blob:` addresses created for them | To share one protected worker between tabs of the same Website | Until Session Storage is cleared; at most 512 entries |
@@ -91,7 +91,7 @@ The User deletes the report under 3.3.5 at any time with the "Clear session repo
 
 (a) the addresses of tabs and frames, to determine the Website to which the settings, pauses and exclusions apply;
 
-(b) the response headers of documents and frames, of which only the `Content-Security-Policy` header is evaluated, as stated in 3.3.7;
+(b) the response headers of documents and frames, of which only the `Content-Security-Policy` header is evaluated: its directives `worker-src`, `child-src`, `script-src`, `default-src`, `connect-src` and `require-trusted-types-for` are parsed to derive the yes/no flag stored under 3.3.7; the header value itself is not stored;
 
 (c) redirect and navigation-error events of top-level documents, including the original `http://` address of a navigation that the Extension upgraded to HTTPS, to perform the fallback described in clause A.5.2(c); such an address is used only within 60 seconds of the upgrade and is discarded when it is used, when the tab is closed or when the background component stops;
 
@@ -101,19 +101,19 @@ The User deletes the report under 3.3.5 at any time with the "Clear session repo
 
 (f) when the "Outgoing data" Module is on, the following Data, read inside the page solely to produce the metadata listed in 3.3.5:
 
-  (1) for HTTP requests sent with `fetch`, `XMLHttpRequest` and `navigator.sendBeacon`, the request body: a text string of at most 65,536 characters is parsed under item (4); for a `FormData` or `URLSearchParams` object, the names of its entries are read; for a `Blob`, `ArrayBuffer` or typed array, only the size is determined; bodies supplied as `Request` objects or data streams are not read;
+  (1) for HTTP requests sent with `fetch`, `XMLHttpRequest` and `navigator.sendBeacon`, the request body: a text string of at most 65,536 characters is parsed under item (4); for a `FormData` or `URLSearchParams` object, the names of its entries are read; for a `Blob`, `ArrayBuffer`, typed array or `DataView`, only the size is determined; bodies supplied as `Request` objects or data streams are not read;
 
-  (2) for WebSocket connections: when a connection is opened, the host and the names of the query-string parameters of the connection address; for each message sent with `WebSocket.send`, a text message of at most 65,536 characters is parsed under item (4) and for a binary message only the size is determined; messages received by the page are not read;
+  (2) for WebSocket connections: when a connection is opened, the host and the names of the query-string parameters of the connection address; for each message sent with `WebSocket.send`, a text message of at most 65,536 characters is parsed under item (4) and for a binary message only the size is determined; the names of the query-string parameters of the connection address are not added to the records of individual messages; messages received by the page are not read;
 
-  (3) for submitted forms, the names and input types of the first 256 elements of the form, but not their values; for HTTP requests, `EventSource` connections and image addresses set by the page, the names of the parameters in the query string of the address;
+  (3) for submitted forms, the names and input types of the first 256 elements of the form, but not their values; for HTTP requests with the method `GET` or `HEAD`, for `EventSource` connections and for image addresses set by the page, the names of the parameters in the query string of the address; for HTTP requests with any other method, the query string is not read;
 
-  (4) parsing of text: if the text, ignoring leading white space, begins with `{` or `[`, the names are the JSON object keys contained in it; otherwise the text is split at `&` and the names are the parts before `=`; a name is recorded only if it consists of at most 64 Latin letters, digits and the characters `_ . [ ] -` and begins with a letter or `_`; values are not used and are discarded immediately;
+  (4) parsing of text: if the text, ignoring leading white space, begins with `{` or `[`, the names are the keys of JSON objects at every nesting level, in their order of appearance; otherwise the text is split at `&` and the names are the parts before `=`; a name is recorded only if it consists of at most 64 Latin letters, digits and the characters `_ . [ ] -` and begins with a letter or `_`; a repeated name is recorded once; values are not used and are discarded immediately;
 
-  (5) at most 32 names are recorded per transmission; the record is marked as incomplete if a text exceeds 65,536 characters (in that case neither names nor size are determined), if more than 32 names are present or if a form has more than 256 elements;
+  (5) limit and incompleteness: a transmission is one HTTP request, one form submission, one opening of an `EventSource` or WebSocket connection, one image address or one WebSocket message; for each transmission, at most 32 distinct names are recorded from all of its sources taken together (body, entries, form elements and query string), in the order in which they are read; the record is marked as incomplete if a transmission contains more than 32 distinct names, if a text exceeds 65,536 characters (in that case neither names nor size are determined for that text) or if a form has more than 256 elements;
 
-  (6) the categories (`email`, `phone`, `card`, `password`) are determined by matching the recorded names against fixed patterns and, for forms only, also from the input types `password`, `email` and `tel`; a record with names that match no pattern receives the category `other`; field values are not used;
+  (6) the categories (`email`, `phone`, `card`, `password`) are determined by matching the recorded names against fixed patterns; for forms, also from the input types `password`, `email` and `tel`; for all other transmissions, from the names only; a record with names that match no pattern receives the category `other`; field values are not used;
 
-  (7) the size is the number of bytes of the UTF-8 encoding for text of at most 65,536 characters, and the size reported by the Browser for binary data; the limit of 65,536 characters applies to the number of characters, not bytes.
+  (7) the size is: for text of at most 65,536 characters, the number of bytes of its UTF-8 encoding; for binary data, the value of `Blob.size` or the `byteLength` of the `ArrayBuffer`, typed array or `DataView`; for a transmission without a body, zero; for form submissions, it is not determined; the limit of 65,536 applies to the number of characters, not bytes.
 
 Field and parameter values contained in such bodies, messages, forms and addresses are not copied, stored or transmitted;
 
@@ -123,7 +123,7 @@ Field and parameter values contained in such bodies, messages, forms and address
 
 (i) the major version number of the Browser, which is used to compute the default browser-profile values; these values are stored as part of the settings under 3.2.1;
 
-(j) the addresses of worker scripts that a Website starts, to decide under clause 5.2(b) whether the worker can be protected, and, from the response to the request under clause 5.2(b)(1), only the HTTP status code and whether a `Content-Security-Policy` header is present; for shared workers, the address is passed to the background component, which stores only a keyed hash of it under 3.3.8.
+(j) the addresses of worker scripts that a Website starts, to decide under clause 5.2(b) whether the worker can be protected, and, from the response to the request under clause 5.2(b)(1), only the HTTP status code and whether a `Content-Security-Policy` header is present; unlike item (b), the content of that header is not parsed; for shared workers, the address is passed to the background component, which stores only a keyed hash of it under 3.3.8.
 
 Volatile Memory is released when the respective component stops. The Browser stops the background component after a period of inactivity.
 
@@ -379,7 +379,7 @@ Volatile Memory is released when the respective component stops. The Browser sto
 
 | | |
 |---|---|
-| Версия документа | 1.5 |
+| Версия документа | 1.6 |
 | Дата вступления в силу | 1 декабря 2026 г. |
 | Применяется к | Browser Security Shield версии 2.0.0 и каждой последующей версии до замены настоящей Политики |
 | Языки | Английский (Часть A) и русский (Часть Б). Преимущественная версия определяется пунктом A.18 / Б.18 |
@@ -449,7 +449,7 @@ Volatile Memory is released when the respective component stops. The Browser sto
 | 3.3.2 | Идентификатор вкладки, адрес страницы без части после `#` и состояние скрытия предупреждения | Сохранение скрытия предупреждения, выбранного Пользователем | До закрытия вкладки или очистки Сеансового хранилища; не более 50 записей на вкладку |
 | 3.3.3 | Число перенаправлений и смен хоста при последнем переходе каждой вкладки | Оценка признака перенаправлений для предупреждения о подозрительном адресе | До следующего перехода во вкладке, её закрытия или очистки Сеансового хранилища |
 | 3.3.4 | Счётчики срабатываний защиты по вкладкам | Отображение числа на значке Расширения | До следующего перехода во вкладке, её закрытия или очистки Сеансового хранилища |
-| 3.3.5 | Отчёт об исходящих данных (только при включённом Модуле «Исходящие данные»): хост страницы, хост получателя, не более 32 имён (не значений) передаваемых полей на запись, категории, определённые по подпункту 3.4(е)(6), вид передачи (`fetch`, `xhr`, `beacon`, `form`, `websocket`, `eventsource`, `image`), метод (для HTTP-запросов — HTTP-метод; для сообщений по соединению WebSocket — `SEND`), размер в байтах, определённый по подпункту 3.4(е)(7), признак неполноты записи в случаях, перечисленных в подпункте 3.4(е)(5), число попыток и время | Отображение Пользователю, какие имена полей и на какие хосты пыталась отправить страница | 30 минут с последней попытки (удаляется не позднее следующего чтения или записи отчёта после истечения срока); не более 100 записей на вкладку; удаляется при закрытии вкладки или очистке Сеансового хранилища |
+| 3.3.5 | Отчёт об исходящих данных (только при включённом Модуле «Исходящие данные»): хост страницы, хост получателя, имена (не значения) передаваемых полей, определённые по подпункту 3.4(е), не более 32 на запись, категории, определённые по подпункту 3.4(е)(6), вид передачи (`fetch`, `xhr`, `beacon`, `form`, `websocket`, `eventsource`, `image`), метод (для HTTP-запросов — HTTP-метод; для сообщений по соединению WebSocket — `SEND`), размер, определённый по подпункту 3.4(е)(7), признак неполноты записи в случаях, перечисленных в подпункте 3.4(е)(5), число попыток и время. Каждая запись описывает передачи одной вкладки с одинаковыми хостом страницы, хостом получателя, именами, категориями, видом, методом и источником скрипта; такие передачи объединяются в одну запись, число попыток которой увеличивается, а размер равен сумме их размеров (неизвестен, если неизвестен размер хотя бы одной из них); поэтому запись никогда не содержит более 32 имён | Отображение Пользователю, какие имена полей и на какие хосты пыталась отправить страница | 30 минут с последней попытки (удаляется не позднее следующего чтения или записи отчёта после истечения срока); не более 100 записей на вкладку; удаляется при закрытии вкладки или очистке Сеансового хранилища |
 | 3.3.6 | Имена хостов, для которых не удалось автоматическое соединение по HTTPS | Открытие этих хостов по HTTP до конца сеанса Браузера | До очистки Сеансового хранилища; не более 500 хостов |
 | 3.3.7 | Идентификаторы документов Браузера или ключевой хеш (HMAC-SHA-256) адреса документа вместе с признаком «да/нет» совместимости, вычисленным по Content Security Policy документа | Решение о возможности защиты воркеров документа | До очистки Сеансового хранилища; не более 1024 записей |
 | 3.3.8 | Ключевые хеши адресов скриптов воркеров и созданные для них временные адреса `blob:` | Использование одного защищённого воркера несколькими вкладками одного Сайта | До очистки Сеансового хранилища; не более 512 записей |
@@ -462,7 +462,7 @@ Volatile Memory is released when the respective component stops. The Browser sto
 
 (а) адреса вкладок и фреймов — для определения Сайта, к которому применяются настройки, приостановка и исключения;
 
-(б) заголовки ответов документов и фреймов, из которых оценивается только заголовок `Content-Security-Policy` в соответствии с 3.3.7;
+(б) заголовки ответов документов и фреймов, из которых оценивается только заголовок `Content-Security-Policy`: его директивы `worker-src`, `child-src`, `script-src`, `default-src`, `connect-src` и `require-trusted-types-for` разбираются для вычисления признака «да/нет», хранимого по 3.3.7; само значение заголовка не сохраняется;
 
 (в) события перенаправлений и ошибок перехода документов верхнего уровня, включая исходный адрес `http://` перехода, повышенного Расширением до HTTPS, — для выполнения возврата, описанного в подпункте Б.5.2(в); такой адрес используется только в течение 60 секунд после повышения и удаляется при его использовании, при закрытии вкладки или при остановке фонового компонента;
 
@@ -472,19 +472,19 @@ Volatile Memory is released when the respective component stops. The Browser sto
 
 (е) при включённом Модуле «Исходящие данные» — следующие Данные, читаемые внутри страницы исключительно для формирования метаданных, перечисленных в 3.3.5:
 
-  (1) для HTTP-запросов, отправляемых через `fetch`, `XMLHttpRequest` и `navigator.sendBeacon`, — тело запроса: текстовая строка длиной не более 65 536 символов разбирается по подпункту (4); для объекта `FormData` или `URLSearchParams` читаются имена его записей; для `Blob`, `ArrayBuffer` или типизированного массива определяется только размер; тела, переданные как объекты `Request` или потоки данных, не читаются;
+  (1) для HTTP-запросов, отправляемых через `fetch`, `XMLHttpRequest` и `navigator.sendBeacon`, — тело запроса: текстовая строка длиной не более 65 536 символов разбирается по подпункту (4); для объекта `FormData` или `URLSearchParams` читаются имена его записей; для `Blob`, `ArrayBuffer`, типизированного массива или `DataView` определяется только размер; тела, переданные как объекты `Request` или потоки данных, не читаются;
 
-  (2) для соединений WebSocket: при открытии соединения — хост и имена параметров строки запроса адреса соединения; для каждого сообщения, отправляемого через `WebSocket.send`, текстовое сообщение длиной не более 65 536 символов разбирается по подпункту (4), для двоичного сообщения определяется только размер; сообщения, получаемые страницей, не читаются;
+  (2) для соединений WebSocket: при открытии соединения — хост и имена параметров строки запроса адреса соединения; для каждого сообщения, отправляемого через `WebSocket.send`, текстовое сообщение длиной не более 65 536 символов разбирается по подпункту (4), для двоичного сообщения определяется только размер; имена параметров строки запроса адреса соединения в записи отдельных сообщений не добавляются; сообщения, получаемые страницей, не читаются;
 
-  (3) для отправляемых форм — имена и типы первых 256 элементов формы, но не их значения; для HTTP-запросов, соединений `EventSource` и адресов изображений, устанавливаемых страницей, — имена параметров строки запроса адреса;
+  (3) для отправляемых форм — имена и типы первых 256 элементов формы, но не их значения; для HTTP-запросов с методом `GET` или `HEAD`, соединений `EventSource` и адресов изображений, устанавливаемых страницей, — имена параметров строки запроса адреса; для HTTP-запросов с иными методами строка запроса не читается;
 
-  (4) разбор текста: если текст без учёта начальных пробельных символов начинается с `{` или `[`, именами считаются содержащиеся в нём ключи объектов JSON; в остальных случаях текст делится по символу `&`, и именами считаются части до символа `=`; имя фиксируется, только если оно состоит не более чем из 64 латинских букв, цифр и символов `_ . [ ] -` и начинается с буквы или `_`; значения не используются и сразу отбрасываются;
+  (4) разбор текста: если текст без учёта начальных пробельных символов начинается с `{` или `[`, именами считаются ключи объектов JSON на всех уровнях вложенности в порядке их появления; в остальных случаях текст делится по символу `&`, и именами считаются части до символа `=`; имя фиксируется, только если оно состоит не более чем из 64 латинских букв, цифр и символов `_ . [ ] -` и начинается с буквы или `_`; повторяющееся имя фиксируется один раз; значения не используются и сразу отбрасываются;
 
-  (5) на одну передачу фиксируется не более 32 имён; запись помечается как неполная, если текст длиннее 65 536 символов (в этом случае ни имена, ни размер не определяются), если имён больше 32 или если в форме больше 256 элементов;
+  (5) ограничение и неполнота: передачей считается один HTTP-запрос, одна отправка формы, одно открытие соединения `EventSource` или WebSocket, один адрес изображения или одно сообщение WebSocket; для каждой передачи фиксируется не более 32 различных имён из всех её источников вместе (тело, записи, элементы формы и строка запроса) в порядке их чтения; запись помечается как неполная, если передача содержит более 32 различных имён, если текст длиннее 65 536 символов (в этом случае ни имена, ни размер для этого текста не определяются) или если в форме больше 256 элементов;
 
-  (6) категории (`email`, `phone`, `card`, `password`) определяются сопоставлением зафиксированных имён с фиксированными шаблонами, а для форм — также по типам полей `password`, `email` и `tel`; запись с именами, не совпавшими ни с одним шаблоном, получает категорию `other`; значения полей не используются;
+  (6) категории (`email`, `phone`, `card`, `password`) определяются сопоставлением зафиксированных имён с фиксированными шаблонами; для форм — также по типам полей `password`, `email` и `tel`; для всех остальных передач — только по именам; запись с именами, не совпавшими ни с одним шаблоном, получает категорию `other`; значения полей не используются;
 
-  (7) размер — число байтов в кодировке UTF-8 для текста длиной не более 65 536 символов и размер, сообщаемый Браузером, для двоичных данных; ограничение 65 536 относится к числу символов, а не байтов.
+  (7) размер: для текста длиной не более 65 536 символов — число байтов в кодировке UTF-8; для двоичных данных — значение `Blob.size` или `byteLength` объекта `ArrayBuffer`, типизированного массива или `DataView`; для передачи без тела — ноль; для отправки формы размер не определяется; ограничение 65 536 относится к числу символов, а не байтов.
 
 Значения полей и параметров, содержащиеся в таких телах, сообщениях, формах и адресах, не копируются, не сохраняются и не передаются;
 
@@ -494,7 +494,7 @@ Volatile Memory is released when the respective component stops. The Browser sto
 
 (и) номер основной версии Браузера, используемый для вычисления значений профиля браузера по умолчанию; эти значения хранятся в составе настроек по 3.2.1;
 
-(к) адреса скриптов воркеров, запускаемых Сайтом, — для решения по подпункту 5.2(б) о возможности защиты воркера; из ответа на запрос по подпункту 5.2(б)(1) — только код состояния HTTP и наличие заголовка `Content-Security-Policy`; для общих воркеров адрес передаётся фоновому компоненту, который сохраняет только его ключевой хеш по 3.3.8.
+(к) адреса скриптов воркеров, запускаемых Сайтом, — для решения по подпункту 5.2(б) о возможности защиты воркера; из ответа на запрос по подпункту 5.2(б)(1) — только код состояния HTTP и наличие заголовка `Content-Security-Policy`; в отличие от подпункта (б), содержимое этого заголовка не разбирается; для общих воркеров адрес передаётся фоновому компоненту, который сохраняет только его ключевой хеш по 3.3.8.
 
 Оперативная память освобождается при остановке соответствующего компонента. Браузер останавливает фоновый компонент после периода бездействия.
 

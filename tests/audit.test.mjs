@@ -61,3 +61,21 @@ test('session egress aggregation is bounded, expires, removes unknown data and r
   for(let i=0;i<120;i++)recordEgress(store,1,'doc','site.test',{...record,host:`h${i}.test`},now+4);assert.equal(store[1].items.length,100);
   pruneEgress(store,now+30*60*1000+5);assert.deepEqual(store,{});
 });
+test('egress keeps at most 32 distinct names per transmission and marks every overflow as incomplete',()=>{
+  const pairs=Array.from({length:40},(_,i)=>`f${i}=1`).join('&');
+  const nested=JSON.stringify(Object.fromEntries(Array.from({length:40},(_,i)=>[`k${i}`,{inner:i}])));
+  const form=new URLSearchParams(Object.fromEntries(Array.from({length:40},(_,i)=>[`p${i}`,'1'])));
+  for(const [raw,body,method] of [['https://a.test/',pairs,'POST'],['https://a.test/',nested,'POST'],['https://a.test/',form,'POST'],[`https://a.test/?${pairs}`,undefined,'GET']]) {
+    const result=egress.describe(raw,body,'https://site.test',null,'fetch',method);
+    assert.equal(result.fields.length,32);assert.equal(result.truncated,true);
+  }
+  assert.deepEqual(egress.describe('https://a.test/',nested,'https://site.test',null,'fetch','POST').fields.slice(0,3),['k0','inner','k1'],'JSON keys of every level, duplicates once');
+  const small=egress.describe('https://a.test/','a=1&b=2','https://site.test',null,'fetch','POST');assert.equal(small.truncated,false);
+  const long=egress.describe('https://a.test/','x='.padEnd(70000,'y'),'https://site.test',null,'fetch','POST');assert.deepEqual([long.fields,long.size,long.truncated],[[],null,true]);
+  assert.equal(egress.describe('https://a.test/','é','https://site.test',null,'fetch','POST').size,2,'size is UTF-8 bytes');
+});
+test('WebSocket messages carry their own names only; query names are taken at connection opening',()=>{
+  assert.deepEqual(egress.describe('wss://a.test/s?token=1','m=1','https://site.test',null,'websocket','SEND').fields,['m']);
+  assert.deepEqual(egress.describe('wss://a.test/s?token=1',undefined,'https://site.test',null,'websocket','GET').fields,['token']);
+  assert.deepEqual(egress.describe('https://a.test/x?secret=1','a=1','https://site.test',null,'fetch','POST').fields,['a'],'POST: body names only');
+});

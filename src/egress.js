@@ -15,43 +15,50 @@
     function fieldName(value) { return typeof value === 'string' && /^[A-Za-z_][A-Za-z0-9_.[\]-]{0,63}$/.test(value) ? value : null; }
     function classify(name) { return Object.keys(rules).filter(category=>rules[category].test(name)); }
     function hostOf(raw,base) { try { const url = new URL(raw,base); return ['http:','https:','ws:','wss:'].includes(url.protocol) ? url.hostname.toLowerCase() : null; } catch { return null; } }
-    function namesFromString(text) {
-      const names = []; if (text.length > 65536) return names;
+    // Calls add(name) for every field name in the text, in order of appearance,
+    // and stops when add returns false. JSON: keys of objects at every nesting
+    // level. Otherwise: the part before '=' of each '&'-separated pair.
+    function namesFromString(text,add) {
+      if (text.length > 65536) return;
       const trimmed = text.trimStart();
       if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
-        for (let i=0;i<text.length && names.length<32;i++) {
+        for (let i=0;i<text.length;i++) {
           if (text[i] !== '"') continue;
           const start = i; let escaped = false;
           for (++i;i<text.length;i++) { if (escaped) escaped = false; else if (text[i] === '\\') escaped = true; else if (text[i] === '"') break; }
           let end = i+1; while (/\s/.test(text[end] || '') && end<text.length) end++;
-          if (text[end] === ':' && i-start <= 130) { try { const name = fieldName(JSON.parse(text.slice(start,i+1))); if (name) names.push(name); } catch { /* Invalid key. */ } }
+          if (text[end] === ':' && i-start <= 130) { let name = null; try { name = fieldName(JSON.parse(text.slice(start,i+1))); } catch { /* Invalid key. */ } if (!add(name)) return; }
         }
       } else {
-        for (let start=0;start<text.length && names.length<32;) {
+        for (let start=0;start<text.length;) {
           let end = text.indexOf('&',start); if (end<0) end=text.length;
           const equal = text.indexOf('=',start);
-          if (equal>=start && equal<end && equal-start<=192) { try { const name = fieldName(decodeURIComponent(text.slice(start,equal).replace(/\+/g,' '))); if (name) names.push(name); } catch { /* Invalid key. */ } }
+          if (equal>=start && equal<end && equal-start<=192) { let name = null; try { name = fieldName(decodeURIComponent(text.slice(start,equal).replace(/\+/g,' '))); } catch { /* Invalid key. */ } if (!add(name)) return; }
           start=end+1;
         }
       }
-      return names;
     }
     function bytes(text) { if (text.length>65536) return null; let size=0; for (const char of text) { const point=char.codePointAt(0); size += point<=127 ? 1 : point<=2047 ? 2 : point<=65535 ? 3 : 4; } return size; }
     function describe(raw,body,base,initiator = null,kind = 'fetch',method = 'GET') {
       const host = hostOf(raw,base); if (!host) return null;
-      let fields=[], size=null, truncated=false;
+      let size=null, truncated=false;
+      // At most 32 distinct names per transmission; one more marks the record incomplete.
+      const found=new Set();
+      const add=name=>{ if (!name || found.has(name)) return true; if (found.size>=32) { truncated=true; return false; } found.add(name); return true; };
       try {
-        if (typeof body === 'string') { fields=namesFromString(body);size=bytes(body);truncated=body.length>65536; }
+        if (typeof body === 'string') { namesFromString(body,add);size=bytes(body);if(body.length>65536)truncated=true; }
         else if (body && (typeof FormData !== 'undefined' && body instanceof FormData || typeof URLSearchParams !== 'undefined' && body instanceof URLSearchParams)) {
           const keys=typeof FormData !== 'undefined' && body instanceof FormData ? formKeys.call(body) : searchKeys.call(body);
-          for (const key of keys) { if (fields.length>=32) {truncated=true;break;} const name=fieldName(key);if(name)fields.push(name); }
+          for (const key of keys) if (!add(fieldName(key))) break;
         } else if (typeof Blob !== 'undefined' && body instanceof Blob) size=blobSize.call(body);
         else if (body instanceof ArrayBuffer) size=bufferSize.call(body);
         else if (ArrayBuffer.isView(body)) size=body instanceof DataView ? Object.getOwnPropertyDescriptor(DataView.prototype,'byteLength').get.call(body) : viewSize.call(body);
         else if (body == null) size=0;
-        if (/^GET$|^HEAD$|^SEND$/i.test(method)) for (const key of new URL(raw,base).searchParams.keys()) { const name=fieldName(key);if(name && fields.length<32)fields.push(name); }
+        // Query names only where the address itself carries the data (GET/HEAD,
+        // EventSource, images, WebSocket opening), not for each WebSocket message.
+        if (/^GET$|^HEAD$/i.test(method)) for (const key of new URL(raw,base).searchParams.keys()) if (!add(fieldName(key))) break;
       } catch { truncated=true; }
-      fields=[...new Set(fields)].slice(0,32);
+      const fields=[...found];
       const types=[...new Set(fields.flatMap(classify))];
       return {host,fields,categories:types.length ? types : fields.length ? ['other'] : [],fieldCount:fields.length,size:Number.isFinite(size) && size>=0 && size<=100000000 ? size : null,kind,method:String(method).toUpperCase().slice(0,12),initiator:initiator ? hostOf(initiator,base) : null,truncated};
     }
