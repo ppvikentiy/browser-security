@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Document version | 1.3 |
+| Document version | 1.4 |
 | Effective date | 1 December 2026 |
 | Applies to | Browser Security Shield, version 2.0.0 and every later version until this Policy is replaced |
 | Languages | English (Part A) and Russian (Part B). Clause A.18 / Б.18 determines which version prevails |
@@ -78,7 +78,7 @@ In this Policy the following terms have the following meanings. Defined terms ar
 | 3.3.2 | The tab identifier, the page address without the fragment, and the dismissal state of a warning | To keep a warning hidden after the User dismissed it | Until the tab is closed or Session Storage is cleared; at most 50 entries per tab |
 | 3.3.3 | The number of redirects and host changes during the last navigation of each tab | To evaluate the redirect signal of the suspicious-address warning | Until the next navigation of the tab, until the tab is closed or Session Storage is cleared |
 | 3.3.4 | Per-tab counters of protection actions | To display the number on the Extension icon | Until the next navigation of the tab, until the tab is closed or Session Storage is cleared |
-| 3.3.5 | Outgoing-data report (only while the "Outgoing data" Module is on): the host of the page, the host of the recipient, the names (not the values) of the transmitted fields, the categories derived from those names, the request type and method, the size in bytes if known, the number of attempts and the time | To display to the User which field names a page attempted to send and to which hosts | 30 minutes from the last attempt (deleted no later than the next read or write of the report after that period); at most 100 entries per tab; deleted when the tab is closed or Session Storage is cleared |
+| 3.3.5 | Outgoing-data report (only while the "Outgoing data" Module is on): the host of the page, the host of the recipient, the names (not the values) of the transmitted fields, the categories derived from those names and from the input types, the kind of transmission (`fetch`, `xhr`, `beacon`, `form`, `websocket`, `eventsource`, `image`), the method (for HTTP requests, the HTTP method; for messages sent over a WebSocket connection, `SEND`), the size in bytes if known, whether the record is incomplete, the number of attempts and the time | To display to the User which field names a page attempted to send and to which hosts | 30 minutes from the last attempt (deleted no later than the next read or write of the report after that period); at most 100 entries per tab; deleted when the tab is closed or Session Storage is cleared |
 | 3.3.6 | Host names for which an automatic HTTPS connection failed | To open those hosts over HTTP for the rest of the Browser session | Until Session Storage is cleared; at most 500 hosts |
 | 3.3.7 | Browser document identifiers, or a keyed hash (HMAC-SHA-256) of the document address, together with a yes/no compatibility flag derived from the document's Content Security Policy | To decide whether worker scripts of the document may be protected | Until Session Storage is cleared; at most 1,024 entries |
 | 3.3.8 | Keyed hashes of worker script addresses and the temporary `blob:` addresses created for them | To share one protected worker between tabs of the same Website | Until Session Storage is cleared; at most 512 entries |
@@ -99,7 +99,7 @@ The User deletes the report under 3.3.5 at any time with the "Clear session repo
 
 (e) the configuration and the statistics exchanged between the Extension's components;
 
-(f) when the "Outgoing data" Module is on: (1) for requests sent with `fetch`, `XMLHttpRequest`, `navigator.sendBeacon` and `WebSocket.send`, the request body, if it is a text string of at most 64 KiB, a `FormData` object or a `URLSearchParams` object; the body is read inside the page solely to extract the names of the fields; for bodies of other types only the size is determined; bodies supplied as `Request` objects or data streams are not read; (2) for submitted forms, the names and input types of the form elements, but not their values; (3) the names of the parameters contained in the query string of the request address. Field and parameter values contained in such bodies, forms and addresses are not copied, stored or transmitted; only the metadata listed in 3.3.5 is retained;
+(f) when the "Outgoing data" Module is on: (1) for HTTP requests sent with `fetch`, `XMLHttpRequest` and `navigator.sendBeacon`, the request body, if it is a text string of at most 65,536 characters, a `FormData` object or a `URLSearchParams` object; the body is read inside the page solely to extract the names of the fields; a text string longer than 65,536 characters is not parsed, its field names and size are not determined and the record is marked as incomplete; for bodies of type `Blob`, `ArrayBuffer` or typed array only the size is determined; bodies supplied as `Request` objects or data streams are not read; (2) for WebSocket connections, when a connection is opened, the host and the names of the query-string parameters of the connection address, and, for each message sent with `WebSocket.send`, the message under the same rules as a request body under item (1); WebSocket messages received by the page are not read; (3) for submitted forms, the names and input types of at most 256 form elements, but not their values; (4) for HTTP requests, `EventSource` connections and image addresses set by the page, the names of the parameters contained in the query string of the address. Field and parameter values contained in such bodies, messages, forms and addresses are not copied, stored or transmitted; only the metadata listed in 3.3.5 is retained;
 
 (g) when the User uses the copy helper, the visible text of the element selected by the User, which is written to the clipboard and is not retained;
 
@@ -139,7 +139,7 @@ Volatile Memory is released when the respective component stops. The Browser sto
 
 (b) **Worker scripts.** When a Website creates a worker that the Extension protects, the Extension (1) sends one additional `GET` request for the worker script to the origin of the page in order to read the security policy contained in the response headers; the Browser attaches the cookies of that origin to this request in the same way as to any request of the page; the response body is discarded without being read; and (2) runs the Extension's protective code in the worker created by the Website and then loads and executes the Website's own worker script in that worker, as requested by the Website. No Data other than the request itself is sent, and the content of the worker script is not stored.
 
-(c) **HTTPS fallback.** If the automatic HTTPS upgrade is switched on and the HTTPS connection to a host fails, the Extension opens the original `http://` address once, unless the failure is one of the following: cancellation or replacement of the navigation; blocking of the request by the Browser or by an extension; failure to resolve the host name; absence or change of network connectivity; an unreachable address; a proxy error. The Extension does not open the `http://` address if the User has navigated the tab to another address in the meantime or if the host has already been opened over HTTP under this subclause during the same Browser session. The request is then transmitted without encryption, in the same way as it would be transmitted without the Extension.
+(c) **HTTPS fallback.** If the automatic HTTPS upgrade is switched on and the HTTPS connection to a host fails within 60 seconds of the upgrade, the Extension opens the original `http://` address once, unless the failure is one of the following: cancellation or replacement of the navigation; blocking of the request by the Browser or by an extension; failure to resolve the host name; absence or change of network connectivity; an unreachable address; a proxy error. The Extension does not open the `http://` address if the failure occurs later than 60 seconds after the upgrade (clause 3.4(c)), if the User has navigated the tab to another address in the meantime, or if the host has already been opened over HTTP under this subclause during the same Browser session. The request is then transmitted without encryption, in the same way as it would be transmitted without the Extension.
 
 5.3. **Browser and platform.** The Browser and the distribution platform may themselves transmit information about installed extensions (for example, to check for updates). This transmission is performed by the Browser and the platform, not by the Extension, and is outside the scope of this Policy (clause 2.2).
 
@@ -165,7 +165,7 @@ Volatile Memory is released when the respective component stops. The Browser sto
 
 8.2. Removing the Extension causes the Browser to delete Local Storage and Session Storage of the Extension. Closing the Browser deletes Session Storage.
 
-8.3. Because the Developer does not receive any Data (clause 5.1), the Developer does not hold Data relating to the User and is unable to provide, correct or delete such Data on request. All Data described in this Policy is located on the Device and is under the User's control.
+8.3. The Extension does not transmit any Data to the Developer (clause 5.1). Consequently, the Developer does not hold Data that the Extension processes and is unable to provide, correct or delete such Data on request; all such Data is located on the Device and is under the User's control. Information that a person sends to the Developer voluntarily, in particular a vulnerability report under clause A.15, is not Data processed by the Extension; it is received through the Repository and is subject to the terms of the service that hosts the Repository.
 
 ## A.9. Protective Functions
 
@@ -228,7 +228,7 @@ Volatile Memory is released when the respective component stops. The Browser sto
 
 (e) rendering of in-page warnings in closed Shadow DOM;
 
-(f) absence of dynamic code execution (`eval`, `new Function`) and of HTML injection (`innerHTML`); the Extension's pages run under the default Content Security Policy of Manifest V3;
+(f) the Extension's code does not use `eval`, `new Function` or other construction of code from text, and does not inject HTML (`innerHTML`); the Extension's pages run under the default Content Security Policy of Manifest V3; code of Websites is executed in a context prepared by the Extension only in the case described in clause 5.2(b)(2);
 
 (g) size and retention limits for all stored Data (clauses 3.2 and 3.3);
 
@@ -351,6 +351,8 @@ Volatile Memory is released when the respective component stops. The Browser sto
 
 18.2. In the event of any discrepancy between the English and the Russian version, the English version prevails.
 
+18.3. Subclauses designated by Latin letters in Part A correspond, in the same order, to subclauses designated by Cyrillic letters in Part B: (a) — (а), (b) — (б), (c) — (в), (d) — (г), (e) — (д), (f) — (е), (g) — (ж), (h) — (з), (i) — (и), (j) — (к), (k) — (л). Clause and section numbers are identical in both Parts; the prefix "A." in Part A corresponds to the prefix "Б." in Part B.
+
 ---
 
 # Часть Б. Русская версия
@@ -359,7 +361,7 @@ Volatile Memory is released when the respective component stops. The Browser sto
 
 | | |
 |---|---|
-| Версия документа | 1.3 |
+| Версия документа | 1.4 |
 | Дата вступления в силу | 1 декабря 2026 г. |
 | Применяется к | Browser Security Shield версии 2.0.0 и каждой последующей версии до замены настоящей Политики |
 | Языки | Английский (Часть A) и русский (Часть Б). Преимущественная версия определяется пунктом A.18 / Б.18 |
@@ -429,7 +431,7 @@ Volatile Memory is released when the respective component stops. The Browser sto
 | 3.3.2 | Идентификатор вкладки, адрес страницы без части после `#` и состояние скрытия предупреждения | Сохранение скрытия предупреждения, выбранного Пользователем | До закрытия вкладки или очистки Сеансового хранилища; не более 50 записей на вкладку |
 | 3.3.3 | Число перенаправлений и смен хоста при последнем переходе каждой вкладки | Оценка признака перенаправлений для предупреждения о подозрительном адресе | До следующего перехода во вкладке, её закрытия или очистки Сеансового хранилища |
 | 3.3.4 | Счётчики срабатываний защиты по вкладкам | Отображение числа на значке Расширения | До следующего перехода во вкладке, её закрытия или очистки Сеансового хранилища |
-| 3.3.5 | Отчёт об исходящих данных (только при включённом Модуле «Исходящие данные»): хост страницы, хост получателя, имена (не значения) передаваемых полей, категории, определённые по этим именам, тип и метод запроса, размер в байтах, если он известен, число попыток и время | Отображение Пользователю, какие имена полей и на какие хосты пыталась отправить страница | 30 минут с последней попытки (удаляется не позднее следующего чтения или записи отчёта после истечения срока); не более 100 записей на вкладку; удаляется при закрытии вкладки или очистке Сеансового хранилища |
+| 3.3.5 | Отчёт об исходящих данных (только при включённом Модуле «Исходящие данные»): хост страницы, хост получателя, имена (не значения) передаваемых полей, категории, определённые по этим именам и по типам полей, вид передачи (`fetch`, `xhr`, `beacon`, `form`, `websocket`, `eventsource`, `image`), метод (для HTTP-запросов — HTTP-метод; для сообщений по соединению WebSocket — `SEND`), размер в байтах, если он известен, признак неполноты записи, число попыток и время | Отображение Пользователю, какие имена полей и на какие хосты пыталась отправить страница | 30 минут с последней попытки (удаляется не позднее следующего чтения или записи отчёта после истечения срока); не более 100 записей на вкладку; удаляется при закрытии вкладки или очистке Сеансового хранилища |
 | 3.3.6 | Имена хостов, для которых не удалось автоматическое соединение по HTTPS | Открытие этих хостов по HTTP до конца сеанса Браузера | До очистки Сеансового хранилища; не более 500 хостов |
 | 3.3.7 | Идентификаторы документов Браузера или ключевой хеш (HMAC-SHA-256) адреса документа вместе с признаком «да/нет» совместимости, вычисленным по Content Security Policy документа | Решение о возможности защиты воркеров документа | До очистки Сеансового хранилища; не более 1024 записей |
 | 3.3.8 | Ключевые хеши адресов скриптов воркеров и созданные для них временные адреса `blob:` | Использование одного защищённого воркера несколькими вкладками одного Сайта | До очистки Сеансового хранилища; не более 512 записей |
@@ -450,7 +452,7 @@ Volatile Memory is released when the respective component stops. The Browser sto
 
 (д) конфигурация и статистика, которыми обмениваются компоненты Расширения;
 
-(е) при включённом Модуле «Исходящие данные»: (1) для запросов, отправляемых через `fetch`, `XMLHttpRequest`, `navigator.sendBeacon` и `WebSocket.send`, — тело запроса, если оно является текстовой строкой размером не более 64 КиБ, объектом `FormData` или объектом `URLSearchParams`; тело читается внутри страницы исключительно для извлечения имён полей; для тел иных типов определяется только размер; тела, переданные как объекты `Request` или потоки данных, не читаются; (2) для отправляемых форм — имена и типы элементов формы, но не их значения; (3) имена параметров в строке запроса адреса. Значения полей и параметров, содержащиеся в таких телах, формах и адресах, не копируются, не сохраняются и не передаются; сохраняются только метаданные, перечисленные в 3.3.5;
+(е) при включённом Модуле «Исходящие данные»: (1) для HTTP-запросов, отправляемых через `fetch`, `XMLHttpRequest` и `navigator.sendBeacon`, — тело запроса, если оно является текстовой строкой длиной не более 65 536 символов, объектом `FormData` или объектом `URLSearchParams`; тело читается внутри страницы исключительно для извлечения имён полей; текстовая строка длиннее 65 536 символов не разбирается, имена полей и размер для неё не определяются, а запись помечается как неполная; для тел типа `Blob`, `ArrayBuffer` или типизированного массива определяется только размер; тела, переданные как объекты `Request` или потоки данных, не читаются; (2) для соединений WebSocket — при открытии соединения хост и имена параметров строки запроса адреса соединения, а для каждого сообщения, отправляемого через `WebSocket.send`, — сообщение по тем же правилам, что и тело запроса по подпункту (1); сообщения WebSocket, получаемые страницей, не читаются; (3) для отправляемых форм — имена и типы не более 256 элементов формы, но не их значения; (4) для HTTP-запросов, соединений `EventSource` и адресов изображений, устанавливаемых страницей, — имена параметров строки запроса адреса. Значения полей и параметров, содержащиеся в таких телах, сообщениях, формах и адресах, не копируются, не сохраняются и не передаются; сохраняются только метаданные, перечисленные в 3.3.5;
 
 (ж) при использовании Пользователем помощника копирования — видимый текст выбранного Пользователем элемента, который записывается в буфер обмена и не сохраняется;
 
@@ -490,7 +492,7 @@ Volatile Memory is released when the respective component stops. The Browser sto
 
 (б) **Скрипты воркеров.** Когда Сайт создаёт воркер, защищаемый Расширением, Расширение: (1) отправляет один дополнительный запрос `GET` скрипта воркера к источнику (origin) страницы, чтобы прочитать политику безопасности в заголовках ответа; Браузер прикрепляет к этому запросу cookies этого источника так же, как к любому запросу страницы; тело ответа отбрасывается без чтения; (2) выполняет защитный код Расширения в воркере, созданном Сайтом, после чего загружает и исполняет в этом воркере собственный скрипт воркера Сайта так, как запросил Сайт. Иные Данные, кроме самого запроса, не передаются; содержимое скрипта воркера не сохраняется.
 
-(в) **Возврат на HTTP.** Если включено автоматическое повышение до HTTPS и соединение по HTTPS с хостом не удалось, Расширение однократно открывает исходный адрес `http://`, если только причиной неудачи не является одно из следующего: отмена или замена перехода; блокировка запроса Браузером или расширением; ошибка разрешения имени хоста; отсутствие или смена сетевого подключения; недоступность адреса; ошибка прокси. Расширение не открывает адрес `http://`, если за это время Пользователь перешёл во вкладке на другой адрес или если хост уже открывался по HTTP на основании настоящего подпункта в течение того же сеанса Браузера. Запрос при этом передаётся без шифрования так же, как он передавался бы без Расширения.
+(в) **Возврат на HTTP.** Если включено автоматическое повышение до HTTPS и соединение по HTTPS с хостом не удалось в течение 60 секунд после повышения, Расширение однократно открывает исходный адрес `http://`, если только причиной неудачи не является одно из следующего: отмена или замена перехода; блокировка запроса Браузером или расширением; ошибка разрешения имени хоста; отсутствие или смена сетевого подключения; недоступность адреса; ошибка прокси. Расширение не открывает адрес `http://`, если неудача произошла позднее 60 секунд после повышения (подпункт 3.4(в)), если за это время Пользователь перешёл во вкладке на другой адрес или если хост уже открывался по HTTP на основании настоящего подпункта в течение того же сеанса Браузера. Запрос при этом передаётся без шифрования так же, как он передавался бы без Расширения.
 
 5.3. **Браузер и платформа.** Браузер и платформа распространения могут сами передавать сведения об установленных расширениях (например, для проверки обновлений). Такая передача выполняется Браузером и платформой, а не Расширением, и находится вне области действия настоящей Политики (пункт 2.2).
 
@@ -516,7 +518,7 @@ Volatile Memory is released when the respective component stops. The Browser sto
 
 8.2. При удалении Расширения Браузер удаляет Локальное и Сеансовое хранилища Расширения. При закрытии Браузера удаляется Сеансовое хранилище.
 
-8.3. Поскольку Разработчик не получает Данные (пункт 5.1), Разработчик не располагает Данными, относящимися к Пользователю, и не может предоставить, исправить или удалить такие Данные по запросу. Все Данные, описанные в настоящей Политике, находятся на Устройстве и под контролем Пользователя.
+8.3. Расширение не передаёт Данные Разработчику (пункт 5.1). Поэтому Разработчик не располагает Данными, которые обрабатывает Расширение, и не может предоставить, исправить или удалить такие Данные по запросу; все такие Данные находятся на Устройстве и под контролем Пользователя. Сведения, которые лицо добровольно направляет Разработчику, в частности сообщение об уязвимости по пункту Б.15, не являются Данными, обрабатываемыми Расширением; они поступают через Репозиторий и регулируются условиями сервиса, на котором размещён Репозиторий.
 
 ## Б.9. Защитные функции
 
@@ -579,7 +581,7 @@ Volatile Memory is released when the respective component stops. The Browser sto
 
 (д) отображение предупреждений на странице в закрытом Shadow DOM;
 
-(е) отсутствие динамического выполнения кода (`eval`, `new Function`) и вставки HTML (`innerHTML`); страницы Расширения работают под стандартной Content Security Policy Manifest V3;
+(е) код Расширения не использует `eval`, `new Function` и иные способы построения кода из текста и не вставляет HTML (`innerHTML`); страницы Расширения работают под стандартной Content Security Policy Manifest V3; код Сайтов исполняется в контексте, подготовленном Расширением, только в случае, описанном в подпункте 5.2(б)(2);
 
 (ж) ограничения размера и срока хранения для всех хранимых Данных (пункты 3.2 и 3.3);
 
@@ -701,3 +703,5 @@ Volatile Memory is released when the respective component stops. The Browser sto
 18.1. Настоящая Политика составлена на английском (Часть A) и русском (Часть Б) языках. Обе версии имеют одинаковое содержание.
 
 18.2. При расхождении между английской и русской версиями преимущественную силу имеет английская версия.
+
+18.3. Подпункты, обозначенные латинскими буквами в Части A, соответствуют в том же порядке подпунктам, обозначенным кириллическими буквами в Части Б: (a) — (а), (b) — (б), (c) — (в), (d) — (г), (e) — (д), (f) — (е), (g) — (ж), (h) — (з), (i) — (и), (j) — (к), (k) — (л). Номера пунктов и разделов в обеих Частях совпадают; префиксу «A.» в Части A соответствует префикс «Б.» в Части Б.
