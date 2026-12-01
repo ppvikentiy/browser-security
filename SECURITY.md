@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Document version | 1.2 |
+| Document version | 1.3 |
 | Effective date | 1 December 2026 |
 | Applies to | Browser Security Shield, version 2.0.0 and every later version until this Policy is replaced |
 | Languages | English (Part A) and Russian (Part B). Clause A.18 / Б.18 determines which version prevails |
@@ -68,7 +68,7 @@ In this Policy the following terms have the following meanings. Defined terms ar
 | No. | Data | Purpose | Retention | Deletion |
 |---|---|---|---|---|
 | 3.2.1 | Settings: the state of every Module and option, the values of the spoofing profile, the lists of domains and CSS selectors entered by the User | To apply the configuration chosen by the User | Until the User changes the settings or removes the Extension | Resetting a Module in the settings; removing the Extension |
-| 3.2.2 | Statistics: for each Website host on which a Protective Function acted, the number of actions per category, the names of the intercepted interfaces (for example, `canvas.read`) and the time of the last update | To display to the User how often the Protective Functions acted | At most 300 hosts are kept; when the limit is exceeded, the least recently updated hosts are deleted; entries not updated for 30 days are deleted when the Extension's background component next starts | The "Clear statistics" button; removing the Extension |
+| 3.2.2 | Statistics: for each Website host on which a Protective Function acted, the number of actions per category, the names of the intercepted interfaces (for example, `canvas.read`) and the time of the last update. The Statistics therefore contain the host names of Websites visited by the User and constitute a partial record of the User's browsing | To display to the User how often the Protective Functions acted | At most 300 hosts are kept; when the limit is exceeded, the least recently updated hosts are deleted; entries not updated for 30 days are deleted when the Extension's background component next starts | The "Clear statistics" button; removing the Extension |
 
 3.3. **Data stored in Session Storage.** Session Storage is cleared by the Browser when the Browser is closed and when the Extension is updated, reloaded, disabled or removed.
 
@@ -82,7 +82,7 @@ In this Policy the following terms have the following meanings. Defined terms ar
 | 3.3.6 | Host names for which an automatic HTTPS connection failed | To open those hosts over HTTP for the rest of the Browser session | Until Session Storage is cleared; at most 500 hosts |
 | 3.3.7 | Browser document identifiers, or a keyed hash (HMAC-SHA-256) of the document address, together with a yes/no compatibility flag derived from the document's Content Security Policy | To decide whether worker scripts of the document may be protected | Until Session Storage is cleared; at most 1,024 entries |
 | 3.3.8 | Keyed hashes of worker script addresses and the temporary `blob:` addresses created for them | To share one protected worker between tabs of the same Website | Until Session Storage is cleared; at most 512 entries |
-| 3.3.9 | A randomly generated 256-bit key | To derive per-Website values for the "for this session" fingerprint mode | Until Session Storage is cleared |
+| 3.3.9 | A randomly generated 256-bit key | To derive per-Website values for the "for this session" fingerprint mode. In that mode the replaced values that a Website receives remain the same throughout the Browser session and differ between Websites | Until Session Storage is cleared |
 | 3.3.10 | The text of CSS rules inserted to hide advertising elements, with tab, frame and document identifiers | To remove those rules when the configuration changes | Until the tab is closed or Session Storage is cleared; at most 4,000 entries |
 
 The User deletes the report under 3.3.5 at any time with the "Clear session report" button.
@@ -99,7 +99,7 @@ The User deletes the report under 3.3.5 at any time with the "Clear session repo
 
 (e) the configuration and the statistics exchanged between the Extension's components;
 
-(f) when the "Outgoing data" Module is on, the metadata of outgoing requests listed in 3.3.5, before it is stored;
+(f) when the "Outgoing data" Module is on: (1) for requests sent with `fetch`, `XMLHttpRequest`, `navigator.sendBeacon` and `WebSocket.send`, the request body, if it is a text string of at most 64 KiB, a `FormData` object or a `URLSearchParams` object; the body is read inside the page solely to extract the names of the fields; for bodies of other types only the size is determined; bodies supplied as `Request` objects or data streams are not read; (2) for submitted forms, the names and input types of the form elements, but not their values; (3) the names of the parameters contained in the query string of the request address. Field and parameter values contained in such bodies, forms and addresses are not copied, stored or transmitted; only the metadata listed in 3.3.5 is retained;
 
 (g) when the User uses the copy helper, the visible text of the element selected by the User, which is written to the clipboard and is not retained;
 
@@ -111,15 +111,15 @@ Volatile Memory is released when the respective component stops. The Browser sto
 
 ## A.4. Data not processed
 
-4.1. The Extension does not read, record, store or transmit:
+4.1. The Extension does not read, record, store or transmit the following Data, except as expressly stated in clauses 3.4(f) and 3.4(g):
 
-(a) the values entered into form fields, including passwords, payment card numbers, e-mail addresses and telephone numbers;
+(a) the values entered into form fields, including passwords, payment card numbers, e-mail addresses and telephone numbers; where a request body is read under clause 3.4(f)(1), the values contained in it are discarded immediately after the field names have been extracted;
 
-(b) the contents of Web pages, request bodies, response bodies, files and data streams;
+(b) the contents of Web pages, response bodies, files and data streams; request bodies are processed only as stated in clause 3.4(f) and are not stored or transmitted;
 
-(c) cookies, authentication tokens and browser credentials;
+(c) cookies, authentication tokens and browser credentials; the Extension has no access to the values of cookies; where the Browser attaches cookies to a request that the Extension initiates under clause 5.2(b), the Browser does so in the same way as for requests of the page, and the Extension neither sees nor receives those cookies;
 
-(d) the browsing history of the Browser, except the Data listed in clause A.3;
+(d) the browsing history of the Browser; the Statistics under clause 3.2.2 nevertheless contain the host names of Websites on which a Protective Function acted during the last 30 days and thus constitute a partial record of visited Websites;
 
 (e) the contents of the clipboard (the Extension writes to the clipboard only when the User invokes the copy helper and never reads from it);
 
@@ -127,17 +127,17 @@ Volatile Memory is released when the respective component stops. The Browser sto
 
 (g) any hardware or software identifier of the Device; clause A.3.4(i) is not an identifier within the meaning of this subclause.
 
-4.2. The Extension does not create any identifier of the User or of the Device and does not use `chrome.storage.sync`; the Extension's Data is not synchronised between Devices by the Extension.
+4.2. The Extension does not create any persistent identifier of the User or of the Device. The random key under clause 3.3.9 and the keyed hashes under clauses 3.3.7 and 3.3.8 exist only until Session Storage is cleared, are not transmitted by the Extension and are not linked to the User. The Extension does not use `chrome.storage.sync`; the Extension's Data is not synchronised between Devices by the Extension.
 
 ## A.5. Transmission of Data
 
-5.1. **No transmission to the Developer or to Third Parties.** The Extension does not transmit any Data to the Developer, to any server operated by or on behalf of the Developer, or to any Third Party for the Developer's purposes. The Extension contains no telemetry, analytics, advertising, error-reporting, remote-configuration or remote-code functions. The filter lists used by the Extension are included in the installation package and are changed only by installing a new version of the Extension.
+5.1. **No transmission to the Developer; transmission to Websites only as stated in clause 5.2.** The Extension does not transmit any Data to the Developer or to any server operated by or on behalf of the Developer. The Extension does not transmit any Data to any Third Party, except the network activity towards Websites described in clause 5.2. The Extension contains no telemetry, analytics, advertising, error-reporting or remote-configuration functions. The Extension executes only code contained in its installation package and does not download any code for its own execution; code of Websites is executed only as stated in clause 5.2(b). The filter lists used by the Extension are included in the installation package and are changed only by installing a new version of the Extension.
 
 5.2. **Network activity on Websites.** In the course of the User's browsing, and only towards the Websites that the User accesses, the Extension performs the following network activity:
 
 (a) **Modified requests.** Depending on the Modules switched on, the Extension adds, removes or changes the request headers `User-Agent`, `Sec-CH-UA-*`, `Accept-Language`, `Referer` and `Sec-GPC`, removes the parameters listed in its source code (for example, `utm_source`, `fbclid`, `gclid`) from page addresses before the request is sent, blocks requests, and changes the protocol of top-level navigations from HTTP to HTTPS. The spoofed values configured by the User are thereby transmitted to Websites.
 
-(b) **Worker script check.** When a Website starts a worker script that the Extension protects, the Extension sends one additional `GET` request for that script to the same origin as the page, with the cookies of that origin, in order to read the script's own security policy. No other Data is sent with this request.
+(b) **Worker scripts.** When a Website creates a worker that the Extension protects, the Extension (1) sends one additional `GET` request for the worker script to the origin of the page in order to read the security policy contained in the response headers; the Browser attaches the cookies of that origin to this request in the same way as to any request of the page; the response body is discarded without being read; and (2) runs the Extension's protective code in the worker created by the Website and then loads and executes the Website's own worker script in that worker, as requested by the Website. No Data other than the request itself is sent, and the content of the worker script is not stored.
 
 (c) **HTTPS fallback.** If the automatic HTTPS upgrade is switched on and the HTTPS connection to a host fails, the Extension opens the original `http://` address once, unless the failure is one of the following: cancellation or replacement of the navigation; blocking of the request by the Browser or by an extension; failure to resolve the host name; absence or change of network connectivity; an unreachable address; a proxy error. The Extension does not open the `http://` address if the User has navigated the tab to another address in the meantime or if the host has already been opened over HTTP under this subclause during the same Browser session. The request is then transmitted without encryption, in the same way as it would be transmitted without the Extension.
 
@@ -176,8 +176,8 @@ Volatile Memory is released when the respective component stops. The Browser sto
 | No. | Risk addressed | Protective Function | Module |
 |---|---|---|---|
 | 9.2.1 | A Website determining that the User has switched to another tab or window | Hides the visibility and focus state of the window and document and suppresses the corresponding events of the window, the document and, when caused by a window switch, of page elements | Focus and visibility |
-| 9.2.2 | Passive identification of the Browser by its technical characteristics | Replaces the values returned by the interfaces listed in the technical documentation (screen, window, CPU, memory, battery, WebGL vendor, Canvas and OffscreenCanvas pixel data, time zone, navigator, Client Hints, languages, fonts, connection, audio, voices), including in worker scripts where clause A.10.1(h) does not apply | Fingerprint |
-| 9.2.3 | A public Website sending requests to devices and services in the User's local network | Blocks requests from public Websites to loopback, private, link-local, CGNAT and unique-local addresses | Local network |
+| 9.2.2 | Passive identification of the Browser by its technical characteristics | Replaces the values returned by the interfaces for screen and window size, device pixel ratio, CPU cores, memory, battery, WebGL graphics vendor, Canvas and OffscreenCanvas pixel data, time zone and date formatting, navigator properties (user agent, platform, vendor, languages, touch points), User-Agent Client Hints, fonts, network connection, offline audio, audio analysis and speech voices, including in worker scripts to which clause A.10.1(h) does not apply. In the "for this session" mode the values remain the same for a Website throughout the Browser session (clause 3.3.9) | Fingerprint |
+| 9.2.3 | A public Website sending requests to devices and services in the User's local network | Blocks requests from public Websites whose destination address, as written in the request URL, is the name `localhost` (including names ending in `.localhost`) or a loopback, private, link-local, CGNAT or unique-local IP address. The check applies to the address written in the URL, not to the IP address to which a host name resolves (clause A.10.1(e)) | Local network |
 | 9.2.4 | Disclosure of local IP addresses through WebRTC | Applies the Browser's WebRTC IP handling policy | WebRTC |
 | 9.2.5 | Advertising, advertising windows and requests to known tracking services | Blocks requests to hosts on the built-in lists and on the bundled EasyList and EasyPrivacy lists, hides advertising elements, restricts windows opened without a recent user action | Ads and popups; Privacy |
 | 9.2.6 | Tracking identifiers in page addresses | Removes the parameters listed in the source code from page and frame addresses | Privacy |
@@ -185,7 +185,7 @@ Volatile Memory is released when the respective component stops. The Browser sto
 | 9.2.8 | Sale or sharing of Personal Data by Websites in jurisdictions that recognise the Global Privacy Control signal | Sends `Sec-GPC: 1` and exposes `navigator.globalPrivacyControl = true`. The legal effect of the signal is determined by the law applicable to the Website, not by the Extension | Privacy |
 | 9.2.9 | Unencrypted connections to Websites that support HTTPS | Opens top-level `http://` addresses over HTTPS, subject to the fallback in clause A.5.2(c) | Suspicious sites |
 | 9.2.10 | Access by Websites to storage, camera, microphone, screen capture and location | Returns a denial to the corresponding interfaces | Devices and data |
-| 9.2.11 | Transmission of passwords or payment card data to a host other than the page's host | Records the attempt in the outgoing-data report, displays a warning and, on the User's instruction, blocks future requests to that host | Outgoing data |
+| 9.2.11 | Transmission, to a host other than the page's host, of fields that appear to contain passwords or payment card data | Records the attempt in the outgoing-data report when the name or input type of a transmitted field indicates a password or a payment card (for example, an input of type `password` or a field named `card_number`), displays a warning and, on the User's instruction, blocks future requests to that host. The determination is based on field names and input types only; the Extension does not examine field values and cannot confirm which data was actually sent | Outgoing data |
 | 9.2.12 | Visiting addresses with characteristics commonly used for phishing | Displays a warning based on the characteristics of the address | Suspicious sites |
 
 ## A.10. Exclusions
@@ -200,7 +200,7 @@ Volatile Memory is released when the respective component stops. The Browser sto
 
 (d) malicious software, exploits, phishing content and fraudulent Websites; the Extension does not use reputation databases and does not analyse files, certificates or page content; warnings under 9.2.12 are based on the address only and may be absent for harmful addresses and present for harmless ones;
 
-(e) host names that resolve to local network addresses (DNS rebinding);
+(e) requests to host names other than IP addresses and `localhost` that resolve to local network addresses (including DNS rebinding); the Extension does not perform or observe name resolution, and such requests are not blocked under clause 9.2.3;
 
 (f) Data that the User submits to a Website, including to the Website's own host; the outgoing-data report records attempts identified by field names only and does not confirm delivery;
 
@@ -238,9 +238,27 @@ Volatile Memory is released when the respective component stops. The Browser sto
 
 ## A.12. Permissions
 
-12.1. The permissions requested by the Extension and the purpose of each permission are listed in [README.md, section 2](README.md#2-package-contents-and-permissions). The Extension uses each permission only for the purposes stated there and in this Policy.
+12.1. The Extension requests the following permissions and uses each of them only for the purpose stated:
 
-12.2. The installation package published for general use does not request the `declarativeNetRequestFeedback` permission.
+(a) `storage` — storing the Data listed in clauses 3.2 and 3.3;
+
+(b) `tabs` — reading the addresses of tabs (clause 3.4(a)), sending internal messages to tabs and reopening a tab over HTTP under clause 5.2(c);
+
+(c) `scripting` — inserting and removing the CSS rules that hide advertising elements (clause 3.3.10);
+
+(d) `declarativeNetRequest` — blocking, redirecting and modifying requests under clauses 5.2(a) and A.9;
+
+(e) `privacy` — changing the Browser-wide settings under clause A.6;
+
+(f) `webNavigation` — receiving navigation and navigation-error events (clauses 3.4(c) and 3.4(d));
+
+(g) `webRequest` — receiving redirect events and response headers (clauses 3.4(b) and 3.4(c)); the Extension does not block or modify requests through this permission;
+
+(h) `clipboardWrite` — writing text to the clipboard when the User invokes the copy helper;
+
+(i) access to all `http` and `https` websites — running the Protective Functions on every Website.
+
+12.2. The installation package published for general use does not request the `declarativeNetRequestFeedback` permission. The development version requests it only to count matched network rules locally for the statistics under clause 3.2.2.
 
 ## A.13. Disclaimer of warranty and limitation of liability
 
@@ -286,7 +304,7 @@ Volatile Memory is released when the respective component stops. The Browser sto
 
 14.2. The Developer does not design, intend, endorse, encourage or authorise the use of the Extension for any unlawful purpose, including:
 
-(a) fraud, deception of any person or system, identity theft or impersonation of another person;
+(a) fraud or any other deception that is unlawful under the law applicable to the User or to the Website concerned, identity theft or impersonation of another person; the replacement of technical characteristics of the Browser by the Protective Functions is the intended function of the Extension, and whether it is permitted in a particular case is governed by clause 14.4;
 
 (b) unauthorised access to any account, computer system, network or data;
 
@@ -341,7 +359,7 @@ Volatile Memory is released when the respective component stops. The Browser sto
 
 | | |
 |---|---|
-| Версия документа | 1.2 |
+| Версия документа | 1.3 |
 | Дата вступления в силу | 1 декабря 2026 г. |
 | Применяется к | Browser Security Shield версии 2.0.0 и каждой последующей версии до замены настоящей Политики |
 | Языки | Английский (Часть A) и русский (Часть Б). Преимущественная версия определяется пунктом A.18 / Б.18 |
@@ -401,7 +419,7 @@ Volatile Memory is released when the respective component stops. The Browser sto
 | № | Данные | Цель | Срок хранения | Удаление |
 |---|---|---|---|---|
 | 3.2.1 | Настройки: состояние каждого Модуля и параметра, значения профиля подмены, списки доменов и CSS-селекторов, введённые Пользователем | Применение конфигурации, выбранной Пользователем | До изменения настроек Пользователем или удаления Расширения | Сброс Модуля в настройках; удаление Расширения |
-| 3.2.2 | Статистика: для каждого хоста Сайта, на котором сработала Защитная функция, — число срабатываний по категориям, имена перехваченных интерфейсов (например, `canvas.read`) и время последнего обновления | Отображение Пользователю частоты срабатывания Защитных функций | Хранится не более 300 хостов; при превышении удаляются хосты, обновлявшиеся раньше остальных; записи, не обновлявшиеся 30 дней, удаляются при следующем запуске фонового компонента Расширения | Кнопка «Очистить статистику»; удаление Расширения |
+| 3.2.2 | Статистика: для каждого хоста Сайта, на котором сработала Защитная функция, — число срабатываний по категориям, имена перехваченных интерфейсов (например, `canvas.read`) и время последнего обновления. Поэтому Статистика содержит имена хостов Сайтов, посещённых Пользователем, и является частичной записью истории посещений Пользователя | Отображение Пользователю частоты срабатывания Защитных функций | Хранится не более 300 хостов; при превышении удаляются хосты, обновлявшиеся раньше остальных; записи, не обновлявшиеся 30 дней, удаляются при следующем запуске фонового компонента Расширения | Кнопка «Очистить статистику»; удаление Расширения |
 
 3.3. **Данные в Сеансовом хранилище.** Браузер очищает Сеансовое хранилище при закрытии Браузера, а также при обновлении, перезагрузке, отключении или удалении Расширения.
 
@@ -415,7 +433,7 @@ Volatile Memory is released when the respective component stops. The Browser sto
 | 3.3.6 | Имена хостов, для которых не удалось автоматическое соединение по HTTPS | Открытие этих хостов по HTTP до конца сеанса Браузера | До очистки Сеансового хранилища; не более 500 хостов |
 | 3.3.7 | Идентификаторы документов Браузера или ключевой хеш (HMAC-SHA-256) адреса документа вместе с признаком «да/нет» совместимости, вычисленным по Content Security Policy документа | Решение о возможности защиты воркеров документа | До очистки Сеансового хранилища; не более 1024 записей |
 | 3.3.8 | Ключевые хеши адресов скриптов воркеров и созданные для них временные адреса `blob:` | Использование одного защищённого воркера несколькими вкладками одного Сайта | До очистки Сеансового хранилища; не более 512 записей |
-| 3.3.9 | Случайно сформированный 256-битный ключ | Вычисление значений для каждого Сайта в режиме отпечатка «на сеанс» | До очистки Сеансового хранилища |
+| 3.3.9 | Случайно сформированный 256-битный ключ | Вычисление значений для каждого Сайта в режиме отпечатка «на сеанс». В этом режиме подменённые значения, которые получает Сайт, остаются одинаковыми в течение сеанса Браузера и различаются между Сайтами | До очистки Сеансового хранилища |
 | 3.3.10 | Текст CSS-правил, вставленных для скрытия рекламных элементов, с идентификаторами вкладки, фрейма и документа | Удаление этих правил при изменении конфигурации | До закрытия вкладки или очистки Сеансового хранилища; не более 4000 записей |
 
 Пользователь в любой момент удаляет отчёт, указанный в 3.3.5, кнопкой «Очистить отчёт сеанса».
@@ -432,7 +450,7 @@ Volatile Memory is released when the respective component stops. The Browser sto
 
 (д) конфигурация и статистика, которыми обмениваются компоненты Расширения;
 
-(е) при включённом Модуле «Исходящие данные» — метаданные исходящих запросов, перечисленные в 3.3.5, до их сохранения;
+(е) при включённом Модуле «Исходящие данные»: (1) для запросов, отправляемых через `fetch`, `XMLHttpRequest`, `navigator.sendBeacon` и `WebSocket.send`, — тело запроса, если оно является текстовой строкой размером не более 64 КиБ, объектом `FormData` или объектом `URLSearchParams`; тело читается внутри страницы исключительно для извлечения имён полей; для тел иных типов определяется только размер; тела, переданные как объекты `Request` или потоки данных, не читаются; (2) для отправляемых форм — имена и типы элементов формы, но не их значения; (3) имена параметров в строке запроса адреса. Значения полей и параметров, содержащиеся в таких телах, формах и адресах, не копируются, не сохраняются и не передаются; сохраняются только метаданные, перечисленные в 3.3.5;
 
 (ж) при использовании Пользователем помощника копирования — видимый текст выбранного Пользователем элемента, который записывается в буфер обмена и не сохраняется;
 
@@ -444,15 +462,15 @@ Volatile Memory is released when the respective component stops. The Browser sto
 
 ## Б.4. Данные, которые не обрабатываются
 
-4.1. Расширение не читает, не записывает, не хранит и не передаёт:
+4.1. Расширение не читает, не записывает, не хранит и не передаёт следующие Данные, за исключением случаев, прямо указанных в подпунктах 3.4(е) и 3.4(ж):
 
-(а) значения, введённые в поля форм, включая пароли, номера платёжных карт, адреса электронной почты и номера телефонов;
+(а) значения, введённые в поля форм, включая пароли, номера платёжных карт, адреса электронной почты и номера телефонов; если тело запроса читается в соответствии с подпунктом 3.4(е)(1), содержащиеся в нём значения отбрасываются сразу после извлечения имён полей;
 
-(б) содержимое веб-страниц, тела запросов и ответов, файлы и потоки данных;
+(б) содержимое веб-страниц, тела ответов, файлы и потоки данных; тела запросов обрабатываются только в соответствии с подпунктом 3.4(е) и не сохраняются и не передаются;
 
-(в) cookies, токены аутентификации и учётные данные Браузера;
+(в) cookies, токены аутентификации и учётные данные Браузера; Расширение не имеет доступа к значениям cookies; если Браузер прикрепляет cookies к запросу, который Расширение инициирует по подпункту 5.2(б), Браузер делает это так же, как для запросов страницы, и Расширение эти cookies не видит и не получает;
 
-(г) историю посещений Браузера, за исключением Данных, перечисленных в пункте Б.3;
+(г) историю посещений Браузера; при этом Статистика по подпункту 3.2.2 содержит имена хостов Сайтов, на которых срабатывала Защитная функция в течение последних 30 дней, и поэтому является частичной записью посещённых Сайтов;
 
 (д) содержимое буфера обмена (Расширение записывает в буфер обмена только по команде Пользователя через помощник копирования и никогда не читает его);
 
@@ -460,17 +478,17 @@ Volatile Memory is released when the respective component stops. The Browser sto
 
 (ж) любые аппаратные или программные идентификаторы Устройства; номер версии Браузера по подпункту Б.3.4(и) идентификатором в смысле настоящего подпункта не является.
 
-4.2. Расширение не создаёт идентификаторов Пользователя или Устройства и не использует `chrome.storage.sync`; Расширение не синхронизирует Данные между Устройствами.
+4.2. Расширение не создаёт постоянных идентификаторов Пользователя или Устройства. Случайный ключ по подпункту 3.3.9 и ключевые хеши по подпунктам 3.3.7 и 3.3.8 существуют только до очистки Сеансового хранилища, Расширением не передаются и с Пользователем не связаны. Расширение не использует `chrome.storage.sync`; Расширение не синхронизирует Данные между Устройствами.
 
 ## Б.5. Передача Данных
 
-5.1. **Отсутствие передачи Разработчику и Третьим лицам.** Расширение не передаёт никакие Данные Разработчику, на серверы, эксплуатируемые Разработчиком или от его имени, а также Третьим лицам в интересах Разработчика. Расширение не содержит функций телеметрии, аналитики, рекламы, отчётов об ошибках, удалённой конфигурации или загрузки удалённого кода. Списки фильтров, используемые Расширением, входят в установочный пакет и изменяются только установкой новой версии Расширения.
+5.1. **Отсутствие передачи Разработчику; передача Сайтам только в соответствии с пунктом 5.2.** Расширение не передаёт никакие Данные Разработчику и на серверы, эксплуатируемые Разработчиком или от его имени. Расширение не передаёт никакие Данные Третьим лицам, за исключением сетевых действий в отношении Сайтов, описанных в пункте 5.2. Расширение не содержит функций телеметрии, аналитики, рекламы, отчётов об ошибках или удалённой конфигурации. Расширение исполняет только код, содержащийся в его установочном пакете, и не загружает код для собственного исполнения; код Сайтов исполняется только в случае, указанном в подпункте 5.2(б). Списки фильтров, используемые Расширением, входят в установочный пакет и изменяются только установкой новой версии Расширения.
 
 5.2. **Сетевые действия в отношении Сайтов.** В ходе работы Пользователя в Браузере и только в отношении Сайтов, к которым обращается Пользователь, Расширение выполняет следующие сетевые действия:
 
 (а) **Изменение запросов.** В зависимости от включённых Модулей Расширение добавляет, удаляет или изменяет заголовки запросов `User-Agent`, `Sec-CH-UA-*`, `Accept-Language`, `Referer` и `Sec-GPC`; удаляет из адресов страниц параметры, перечисленные в его исходном коде (например, `utm_source`, `fbclid`, `gclid`), до отправки запроса; блокирует запросы; меняет протокол переходов верхнего уровня с HTTP на HTTPS. Подменные значения, заданные Пользователем, при этом передаются Сайтам.
 
-(б) **Проверка скрипта воркера.** Когда Сайт запускает скрипт воркера, защищаемый Расширением, Расширение отправляет один дополнительный запрос `GET` этого скрипта к тому же источнику (origin), что и страница, с cookies этого источника, чтобы прочитать собственную политику безопасности скрипта. Иные Данные с этим запросом не передаются.
+(б) **Скрипты воркеров.** Когда Сайт создаёт воркер, защищаемый Расширением, Расширение: (1) отправляет один дополнительный запрос `GET` скрипта воркера к источнику (origin) страницы, чтобы прочитать политику безопасности в заголовках ответа; Браузер прикрепляет к этому запросу cookies этого источника так же, как к любому запросу страницы; тело ответа отбрасывается без чтения; (2) выполняет защитный код Расширения в воркере, созданном Сайтом, после чего загружает и исполняет в этом воркере собственный скрипт воркера Сайта так, как запросил Сайт. Иные Данные, кроме самого запроса, не передаются; содержимое скрипта воркера не сохраняется.
 
 (в) **Возврат на HTTP.** Если включено автоматическое повышение до HTTPS и соединение по HTTPS с хостом не удалось, Расширение однократно открывает исходный адрес `http://`, если только причиной неудачи не является одно из следующего: отмена или замена перехода; блокировка запроса Браузером или расширением; ошибка разрешения имени хоста; отсутствие или смена сетевого подключения; недоступность адреса; ошибка прокси. Расширение не открывает адрес `http://`, если за это время Пользователь перешёл во вкладке на другой адрес или если хост уже открывался по HTTP на основании настоящего подпункта в течение того же сеанса Браузера. Запрос при этом передаётся без шифрования так же, как он передавался бы без Расширения.
 
@@ -509,8 +527,8 @@ Volatile Memory is released when the respective component stops. The Browser sto
 | № | Устраняемый риск | Защитная функция | Модуль |
 |---|---|---|---|
 | 9.2.1 | Определение Сайтом перехода Пользователя в другую вкладку или окно | Скрывает состояние видимости и фокуса окна и документа и подавляет соответствующие события окна, документа и — если они вызваны сменой окна — элементов страницы | Фокус и видимость |
-| 9.2.2 | Пассивная идентификация Браузера по его техническим характеристикам | Подменяет значения, возвращаемые интерфейсами, перечисленными в технической документации (экран, окно, процессор, память, батарея, производитель WebGL, пиксельные данные Canvas и OffscreenCanvas, часовой пояс, navigator, Client Hints, языки, шрифты, сетевое соединение, аудио, голоса), в том числе в скриптах воркеров, к которым не применяется подпункт Б.10.1(з) | Цифровой отпечаток |
-| 9.2.3 | Отправка публичным Сайтом запросов к устройствам и сервисам локальной сети Пользователя | Блокирует запросы публичных Сайтов к адресам loopback, частных сетей, link-local, CGNAT и unique-local | Локальная сеть |
+| 9.2.2 | Пассивная идентификация Браузера по его техническим характеристикам | Подменяет значения, возвращаемые интерфейсами размеров экрана и окна, плотности пикселей, числа ядер процессора, объёма памяти, батареи, производителя графики WebGL, пиксельных данных Canvas и OffscreenCanvas, часового пояса и форматирования дат, свойств navigator (user agent, платформа, производитель, языки, точки касания), User-Agent Client Hints, шрифтов, сетевого соединения, офлайн-аудио, анализа аудио и голосов синтеза речи, в том числе в скриптах воркеров, к которым не применяется подпункт Б.10.1(з). В режиме «на сеанс» значения для Сайта остаются одинаковыми в течение сеанса Браузера (подпункт 3.3.9) | Цифровой отпечаток |
+| 9.2.3 | Отправка публичным Сайтом запросов к устройствам и сервисам локальной сети Пользователя | Блокирует запросы публичных Сайтов, адрес назначения которых в том виде, в каком он записан в URL запроса, является именем `localhost` (включая имена, оканчивающиеся на `.localhost`) или IP-адресом loopback, частной сети, link-local, CGNAT или unique-local. Проверяется адрес, записанный в URL, а не IP-адрес, в который разрешается имя хоста (подпункт Б.10.1(д)) | Локальная сеть |
 | 9.2.4 | Раскрытие локальных IP-адресов через WebRTC | Применяет политику Браузера по обработке IP-адресов в WebRTC | WebRTC |
 | 9.2.5 | Реклама, рекламные окна и запросы к известным сервисам отслеживания | Блокирует запросы к хостам из встроенных списков и включённых в пакет списков EasyList и EasyPrivacy, скрывает рекламные элементы, ограничивает окна, открытые без недавнего действия пользователя | Реклама и окна; Приватность |
 | 9.2.6 | Идентификаторы отслеживания в адресах страниц | Удаляет параметры, перечисленные в исходном коде, из адресов страниц и фреймов | Приватность |
@@ -518,7 +536,7 @@ Volatile Memory is released when the respective component stops. The Browser sto
 | 9.2.8 | Продажа или передача Персональных данных Сайтами в юрисдикциях, признающих сигнал Global Privacy Control | Отправляет `Sec-GPC: 1` и устанавливает `navigator.globalPrivacyControl = true`. Юридическое значение сигнала определяется правом, применимым к Сайту, а не Расширением | Приватность |
 | 9.2.9 | Незашифрованные соединения с Сайтами, поддерживающими HTTPS | Открывает адреса `http://` верхнего уровня по HTTPS с учётом возврата по подпункту Б.5.2(в) | Подозрительные сайты |
 | 9.2.10 | Доступ Сайтов к хранилищам, камере, микрофону, захвату экрана и местоположению | Возвращает отказ соответствующим интерфейсам | Устройства и данные |
-| 9.2.11 | Передача паролей или данных платёжных карт на хост, отличный от хоста страницы | Фиксирует попытку в отчёте об исходящих данных, показывает предупреждение и по указанию Пользователя блокирует будущие запросы к этому хосту | Исходящие данные |
+| 9.2.11 | Передача на хост, отличный от хоста страницы, полей, которые предположительно содержат пароли или данные платёжных карт | Фиксирует попытку в отчёте об исходящих данных, если имя или тип передаваемого поля указывает на пароль или платёжную карту (например, поле типа `password` или поле с именем `card_number`), показывает предупреждение и по указанию Пользователя блокирует будущие запросы к этому хосту. Определение основано только на именах и типах полей; Расширение не анализирует значения полей и не может подтвердить, какие данные были фактически отправлены | Исходящие данные |
 | 9.2.12 | Переход по адресам с признаками, характерными для фишинга | Показывает предупреждение на основании признаков адреса | Подозрительные сайты |
 
 ## Б.10. Исключения
@@ -533,7 +551,7 @@ Volatile Memory is released when the respective component stops. The Browser sto
 
 (г) вредоносное программное обеспечение, эксплойты, фишинговое содержимое и мошеннические Сайты; Расширение не использует репутационные базы и не анализирует файлы, сертификаты и содержимое страниц; предупреждения по 9.2.12 основаны только на адресе и могут отсутствовать для вредоносных адресов и появляться для безопасных;
 
-(д) имена хостов, разрешающиеся в адреса локальной сети (DNS rebinding);
+(д) запросы к именам хостов, не являющимся IP-адресами и `localhost`, которые разрешаются в адреса локальной сети (включая DNS rebinding); Расширение не выполняет и не наблюдает разрешение имён, и такие запросы по подпункту 9.2.3 не блокируются;
 
 (е) Данные, которые Пользователь сам отправляет Сайту, в том числе на собственный хост Сайта; отчёт об исходящих данных фиксирует попытки, определённые только по именам полей, и не подтверждает доставку;
 
@@ -571,9 +589,27 @@ Volatile Memory is released when the respective component stops. The Browser sto
 
 ## Б.12. Разрешения
 
-12.1. Разрешения, запрашиваемые Расширением, и назначение каждого из них перечислены в [README-RU.md, раздел 2](README-RU.md#2-состав-пакета-и-разрешения). Расширение использует каждое разрешение только для целей, указанных там и в настоящей Политике.
+12.1. Расширение запрашивает следующие разрешения и использует каждое из них только для указанной цели:
 
-12.2. Установочный пакет, опубликованный для общего использования, не запрашивает разрешение `declarativeNetRequestFeedback`.
+(а) `storage` — хранение Данных, перечисленных в пунктах 3.2 и 3.3;
+
+(б) `tabs` — чтение адресов вкладок (подпункт 3.4(а)), отправка внутренних сообщений вкладкам и повторное открытие вкладки по HTTP в соответствии с подпунктом 5.2(в);
+
+(в) `scripting` — вставка и удаление CSS-правил, скрывающих рекламные элементы (подпункт 3.3.10);
+
+(г) `declarativeNetRequest` — блокировка, перенаправление и изменение запросов в соответствии с подпунктом 5.2(а) и разделом Б.9;
+
+(д) `privacy` — изменение общих настроек Браузера в соответствии с разделом Б.6;
+
+(е) `webNavigation` — получение событий перехода и ошибок перехода (подпункты 3.4(в) и 3.4(г));
+
+(ж) `webRequest` — получение событий перенаправления и заголовков ответов (подпункты 3.4(б) и 3.4(в)); через это разрешение Расширение не блокирует и не изменяет запросы;
+
+(з) `clipboardWrite` — запись текста в буфер обмена по команде Пользователя через помощник копирования;
+
+(и) доступ ко всем сайтам `http` и `https` — работа Защитных функций на каждом Сайте.
+
+12.2. Установочный пакет, опубликованный для общего использования, не запрашивает разрешение `declarativeNetRequestFeedback`. Версия для разработки запрашивает его только для локального подсчёта сработавших сетевых правил в Статистике по подпункту 3.2.2.
 
 ## Б.13. Отказ от гарантий и ограничение ответственности
 
@@ -619,7 +655,7 @@ Volatile Memory is released when the respective component stops. The Browser sto
 
 14.2. Разработчик не предназначает, не одобряет, не поощряет и не разрешает использование Расширения в каких-либо незаконных целях, включая:
 
-(а) мошенничество, введение в заблуждение любого лица или системы, хищение личных данных или выдачу себя за другое лицо;
+(а) мошенничество или иное введение в заблуждение, незаконное по праву, применимому к Пользователю или к соответствующему Сайту, хищение личных данных или выдачу себя за другое лицо; подмена технических характеристик Браузера Защитными функциями является назначением Расширения, а допустимость такой подмены в конкретном случае определяется пунктом 14.4;
 
 (б) неправомерный доступ к любой учётной записи, компьютерной системе, сети или данным;
 
