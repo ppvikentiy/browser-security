@@ -1,0 +1,86 @@
+MICROSOFT EDGE ADD-ONS — STORE LISTING
+Browser Security Shield 2.0.0
+
+=== NAME ===
+Browser Security Shield
+
+=== SHORT DESCRIPTION ===
+Modular privacy shield: fingerprint spoofing, ad & tracker blocking, link cleaning, local-network protection, HTTPS upgrade, GPC.
+
+=== DESCRIPTION ===
+Browser Security Shield is a modular privacy extension for Microsoft Edge. Every protection is a separate module that you switch on or off on its own. Most modules are off by default, so your browsing does not change until you decide what to enable.
+
+FOCUS AND VISIBILITY (on by default)
+Websites cannot tell that you switched to another tab or window. Pages always report themselves as visible and focused, and tab-switch events are hidden. Normal focus inside a page (forms, menus, text fields) keeps working.
+
+FINGERPRINT PROTECTION
+Replaces the values that websites read to recognise your browser: screen and window size, pixel ratio, CPU cores, memory, battery, WebGL graphics vendor, Canvas pixel data, time zone, languages, fonts, network connection, audio, speech voices, user agent and Client Hints. Built-in device and browser profiles keep these values consistent with each other and with the HTTP headers. Values can stay fixed per site, per browser session or per page, or change on every read. Protection also covers web workers where the page's security policy allows it.
+
+LOCAL NETWORK PROTECTION
+Stops public websites from contacting your router, printers, network storage, local development servers and other devices on your network (localhost, 0.0.0.0, private and link-local IPv4/IPv6 ranges, carrier-grade NAT and VPN ranges). Opening a local address yourself still works.
+
+WEBRTC
+Sets the browser's WebRTC policy so that websites cannot read your local IP addresses through WebRTC.
+
+ADS AND POPUPS
+Blocks requests to advertising networks using a built-in list and the bundled EasyList filter list, hides common ad placeholders and blocks windows opened without a recent click or key press.
+
+PRIVACY
+- Blocks known tracking and analytics services using a built-in list and the bundled EasyPrivacy filter list.
+- Removes tracking parameters from links before the page loads (utm_*, fbclid, gclid, yclid, msclkid and others).
+- Optionally removes the Referer header and turns off link-auditing pings and network prediction.
+- Optionally sends the Global Privacy Control signal (Sec-GPC header and navigator.globalPrivacyControl), which several jurisdictions recognise as a "do not sell or share my data" request.
+
+AUTOMATIC HTTPS
+Opens http:// websites over HTTPS. If a site has no working HTTPS, it is opened over HTTP once and remembered for the rest of the session. Local addresses are never upgraded.
+
+OUTGOING DATA REPORT
+Shows which form field names a page tried to send and to which hosts, for example a "password" field sent to another domain, and warns you on the page when a password or card field goes to a third-party site. Only field names, categories, sizes and destination hosts are recorded, never the values you type. A destination host can be blocked with one click.
+
+DEVICES AND DATA
+Denies websites access to local storage, IndexedDB, Cache Storage, camera, microphone, screen capture and location. Existing data is not deleted.
+
+SUSPICIOUS ADDRESSES
+Warns about addresses with typical phishing characteristics (unencrypted HTTP, unusual domain structure, deceptive domain endings, long redirect chains). You can keep your own lists of suspicious and trusted hosts.
+
+COPY HELPER (on by default)
+Hold Ctrl, point at any element and press Alt to copy its visible text.
+
+CONTROL
+- One master switch, a switch for every module and a reset for each module.
+- Pause protection for a single tab or exclude whole sites.
+- Per-site statistics of protection actions.
+- Interface in English, Russian and Ukrainian, with light and dark themes.
+
+YOUR DATA
+- The extension sends no data to the developer or to anyone else: no telemetry, no analytics, no accounts, no remote code.
+- Settings and statistics stay in your browser. Session data is cleared when the browser closes.
+- Filter lists are bundled with the extension and are not downloaded while it runs.
+
+LIMITATIONS
+Browser Security Shield reduces passive tracking and fingerprinting. It does not make you anonymous, does not change your IP address and is not an antivirus. A website that specifically looks for privacy extensions can detect spoofing. Warnings about suspicious addresses are based on the address only.
+
+Open source under the GNU General Public License v3.
+Source code and documentation: https://github.com/ppvikentiy/browser-security
+
+=== SEARCH TERMS (up to 7) ===
+privacy
+fingerprint
+anti-tracking
+ad blocker
+WebRTC
+HTTPS
+Global Privacy Control
+
+=== CATEGORY ===
+Privacy & Security
+
+=== PRIVACY POLICY URL ===
+https://github.com/ppvikentiy/browser-security/blob/main/SECURITY.md
+
+=== WEBSITE / SUPPORT URL ===
+https://github.com/ppvikentiy/browser-security
+
+=== STORE LOGO ===
+store/logo-300.png (300 × 300, transparent background)
+Small logo: store/logo-64.png (64 × 64, transparent background)

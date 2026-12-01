@@ -2,7 +2,11 @@
 // Copyright (C) 2026 Vikentii Pachovskii and Browser Security contributors
 import { mkdir, writeFile } from 'node:fs/promises';
 import { deflateSync } from 'node:zlib';
-await mkdir('assets', { recursive: true });
+// Usage: node tools/icons.mjs           extension icons (assets/icon-<size>.png)
+//        node tools/icons.mjs --store   store logos (store/logo-<size>.png)
+const store = process.argv.includes('--store');
+const directory = store ? 'store' : 'assets', prefix = store ? 'logo' : 'icon';
+await mkdir(directory, { recursive: true });
 const crc32 = data => { let crc = 0xffffffff; for (const byte of data) { crc ^= byte; for (let i = 0; i < 8; i++) crc = crc >>> 1 ^ (crc & 1 ? 0xedb88320 : 0); } return (crc ^ 0xffffffff) >>> 0; };
 function chunk(type, data) {
   const tag = Buffer.from(type), size = Buffer.alloc(4), crc = Buffer.alloc(4);
@@ -19,7 +23,7 @@ function inside(x, y) {
   return result;
 }
 function distance(x, y, a, b, c, d) { const t = Math.max(0, Math.min(1, ((x - a) * (c - a) + (y - b) * (d - b)) / ((c - a) ** 2 + (d - b) ** 2))); return Math.hypot(x - a - t * (c - a), y - b - t * (d - b)); }
-for (const size of [16, 32, 48, 128]) {
+for (const size of store ? [64, 300] : [16, 32, 48, 128]) {
   const raw = Buffer.alloc((size * 4 + 1) * size);
   for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
     const rgba = [0, 0, 0, 0];
@@ -36,6 +40,6 @@ for (const size of [16, 32, 48, 128]) {
   }
   const header = Buffer.alloc(13); header.writeUInt32BE(size, 0); header.writeUInt32BE(size, 4); header[8] = 8; header[9] = 6;
   const png = Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', header), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
-  await writeFile(`assets/icon-${size}.png`, png);
+  await writeFile(`${directory}/${prefix}-${size}.png`, png);
 }
-console.log('Generated extension icons');
+console.log(`Generated ${store ? 'store logos' : 'extension icons'} in ${directory}/`);
