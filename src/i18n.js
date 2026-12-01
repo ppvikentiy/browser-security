@@ -49,7 +49,7 @@
     workers: ['Подмена в Web Workers', 'Spoof Web Workers', 'Підміна у Web Workers'],
     operations: ['Обращения к API', 'API operations', 'Звернення до API'],
     category: ['Категория', 'Category', 'Категорія'], operation: ['Операция', 'Operation', 'Операція'],
-    app: ['Browser Security', 'Browser Security', 'Browser Security'],
+    app: ['Browser Security Shield', 'Browser Security Shield', 'Browser Security Shield'],
     overview: ['Обзор', 'Overview', 'Огляд'], settings: ['Настройки', 'Settings', 'Налаштування'],
     enabled: ['Расширение включено', 'Extension enabled', 'Розширення ввімкнено'],
     protection: ['Защита', 'Protection', 'Захист'], fingerprint: ['Цифровой отпечаток', 'Fingerprint', 'Цифровий відбиток'],
@@ -139,7 +139,7 @@
     copied: ['Текст скопирован', 'Text copied', 'Текст скопійовано'], copyFailed: ['Не удалось скопировать. Повторите попытку.', 'Copy failed. Please try again.', 'Не вдалося скопіювати. Спробуйте ще раз.'],
     clear: ['Очистить статистику', 'Clear statistics', 'Очистити статистику'], noStats: ['Пока нет срабатываний', 'No protection actions yet', 'Спрацювань поки немає'], host: ['Сайт', 'Site', 'Сайт'], total: ['Всего', 'Total', 'Усього'], headers: ['Заголовки', 'Headers', 'Заголовки'],
     statsNote: ['Локальные счётчики обращений к защите, а не число уникальных угроз. Сетевые события учитываются, когда браузер предоставляет сведения о правилах.', 'Local counters track protection calls, not unique threats. Network events are counted when the browser exposes rule feedback.', 'Локальні лічильники звернень до захисту, а не кількість унікальних загроз. Мережеві події враховуються, коли браузер надає відомості про правила.'],
-    controlled_by_this_extension: ['Управляет Browser Security', 'Controlled by Browser Security', 'Керує Browser Security'], controllable_by_this_extension: ['Доступно для управления', 'Available to control', 'Доступно для керування'], controlled_by_other_extensions: ['Управляет другое расширение', 'Controlled by another extension', 'Керує інше розширення'], not_controllable: ['Изменение запрещено политикой', 'Locked by browser policy', 'Зміну заборонено політикою'],
+    controlled_by_this_extension: ['Управляет Browser Security Shield', 'Controlled by Browser Security Shield', 'Керує Browser Security Shield'], controllable_by_this_extension: ['Доступно для управления', 'Available to control', 'Доступно для керування'], controlled_by_other_extensions: ['Управляет другое расширение', 'Controlled by another extension', 'Керує інше розширення'], not_controllable: ['Изменение запрещено политикой', 'Locked by browser policy', 'Зміну заборонено політикою'],
     fieldInvalid: ['Проверьте значение поля', 'Check the field value', 'Перевірте значення поля']
   };
   globalThis.BSLang = (language, key) => rows[key]?.[['ru', 'en', 'uk'].indexOf(language)] ?? rows[key]?.[0] ?? key;

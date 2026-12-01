@@ -279,7 +279,7 @@ function renderAbout() {
   const bundled = (file, text) => el('a', { className: 'about-link', href: `document.html?file=${encodeURIComponent(file)}`, text, target: '_blank' });
   const row = (label, ...value) => el('div', { className: 'about-row' }, [el('dt', { text: t(label) }), el('dd', {}, value)]);
   return el('section', { className: 'about', id: 'about' }, [
-    el('div', { className: 'about-head' }, [el('img', { src: '../assets/icon-48.png', alt: '', width: 48, height: 48 }), el('div', {}, [el('h2', { text: 'Browser Security' }), el('p', { className: 'note', text: t('aboutTagline') })])]),
+    el('div', { className: 'about-head' }, [el('img', { src: '../assets/icon-48.png', alt: '', width: 48, height: 48 }), el('div', {}, [el('h2', { text: 'Browser Security Shield' }), el('p', { className: 'note', text: t('aboutTagline') })])]),
     el('dl', { className: 'about-list' }, [
       row('aboutVersion', document.createTextNode(chrome.runtime.getManifest().version)),
       row('aboutRepository', external(PROJECT.repository, PROJECT.repository.replace(/^https:\/\//, ''))),

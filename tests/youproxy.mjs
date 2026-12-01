@@ -65,7 +65,7 @@ try {
   await page.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {});
   const storage = await page.evaluate(() => { localStorage.setItem('bs-probe', 'ignored'); return { local: localStorage.getItem('bs-probe'), session: sessionStorage.getItem('bs-probe') }; });
   assert.deepEqual(storage, { local: null, session: null });
-  assert.ok(!errors.some(e => e.includes('SecurityError: Blocked by Browser Security')), errors.join('\n'));
+  assert.ok(!errors.some(e => e.includes('SecurityError: Blocked by Browser Security Shield')), errors.join('\n'));
   await writeFile('test-results/youproxy-report.json', JSON.stringify({ baseline, protectedState, network, wire, storage, errors }, null, 2));
   console.log('YouProxy browser integration check completed');
 } finally { await context.close(); }

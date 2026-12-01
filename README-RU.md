@@ -1,4 +1,4 @@
-# Browser Security
+# Browser Security Shield
 
 Расширение Chrome/Edge (Manifest V3, Chromium ≥ 120) для защиты приватности: подавление сигналов фокуса, подмена цифрового отпечатка, ограничение доступа к локальной сети и устройствам, фильтрация рекламы и трекеров, очистка ссылок, HTTPS-апгрейд, Global Privacy Control, отчёт об исходящих данных, предупреждения о подозрительных адресах.
 
@@ -964,11 +964,11 @@ Firefox в User-Agent не превращает Blink в Gecko. Сканер, п
 
 Для проверки на сканере включите модуль и примените нужный профиль. Уже рассчитанные результаты сканера могут оставаться прежними до обычного ручного обновления его страницы.
 
-Блокировка localStorage/sessionStorage возвращает совместимый пустой интерфейс: `getItem`/`key` возвращают `null`, `length` равен нулю, записи, удаления и `clear` игнорируются. Это предотвращает `Uncaught SecurityError: Blocked by Browser Security` при обычных обращениях сайта к хранилищу. Исходные данные сохраняются и возвращаются после отключения ограничения.
+Блокировка localStorage/sessionStorage возвращает совместимый пустой интерфейс: `getItem`/`key` возвращают `null`, `length` равен нулю, записи, удаления и `clear` игнорируются. Это предотвращает `Uncaught SecurityError: Blocked by Browser Security Shield` при обычных обращениях сайта к хранилищу. Исходные данные сохраняются и возвращаются после отключения ограничения.
 
 
 ---
 
 ## Лицензия
 
-Browser Security распространяется на условиях GNU General Public License версии 3 ([LICENSE](LICENSE)). Сторонние компоненты и их лицензии перечислены в [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+Browser Security Shield распространяется на условиях GNU General Public License версии 3 ([LICENSE](LICENSE)). Сторонние компоненты и их лицензии перечислены в [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

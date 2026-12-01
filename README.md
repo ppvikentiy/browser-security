@@ -1,4 +1,4 @@
-# Browser Security
+# Browser Security Shield
 
 Chrome/Edge extension (Manifest V3, Chromium ≥ 120) for privacy protection: suppression of focus signals, fingerprint spoofing, restrictions on local-network and device access, ad and tracker filtering, link cleaning, HTTPS upgrade, Global Privacy Control, an outgoing-data report and warnings about suspicious addresses.
 
@@ -838,4 +838,4 @@ Detailed per-version notes are maintained in Russian in [README-RU.md, section 1
 
 ## License
 
-Browser Security is licensed under the GNU General Public License version 3 ([LICENSE](LICENSE)). Third-party components and their licenses are listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+Browser Security Shield is licensed under the GNU General Public License version 3 ([LICENSE](LICENSE)). Third-party components and their licenses are listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

@@ -31,7 +31,7 @@ function createView() {
   panel.replaceChildren(
     el('section', { className: 'site-info' }, [el('p', { className: 'host-line' }, [hostLabel, host]), hint, el('div', { className: 'popup-actions' }, [pause, exclude])]),
     el('div', { className: 'module-controls' }, [...rows, egress]),
-    el('div', { className: 'footer' }, [el('span', { className: 'footer-links' }, [settings, about]), status, el('div', { className: 'footer-powered' }, [credit, el('a', { href: 'https://github.com/ppvikentiy/security-browser-ex', target: '_blank', rel: 'noopener noreferrer', text: 'Browser Security · ppvikentiy' })])]));
+    el('div', { className: 'footer' }, [el('span', { className: 'footer-links' }, [settings, about]), status, el('div', { className: 'footer-powered' }, [credit, el('a', { href: 'https://github.com/ppvikentiy/security-browser-ex', target: '_blank', rel: 'noopener noreferrer', text: 'Browser Security Shield · ppvikentiy' })])]));
   // A fade at the bottom edge shows that the module list continues below.
   const list = panel.querySelector('.module-controls');
   const updateFade = () => list.classList.toggle('more-below', list.scrollTop + list.clientHeight < list.scrollHeight - 2);

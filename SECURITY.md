@@ -1,10 +1,10 @@
-# Browser Security — Security and Data Processing Policy
+# Browser Security Shield — Security and Data Processing Policy
 
 | | |
 |---|---|
-| Document version | 1.1 |
+| Document version | 1.2 |
 | Effective date | 1 December 2026 |
-| Applies to | Browser Security, version 2.0.0 and every later version until this Policy is replaced |
+| Applies to | Browser Security Shield, version 2.0.0 and every later version until this Policy is replaced |
 | Languages | English (Part A) and Russian (Part B). Clause A.18 / Б.18 determines which version prevails |
 
 Русская версия — [Часть Б](#часть-б-русская-версия).
@@ -17,7 +17,7 @@
 
 In this Policy the following terms have the following meanings. Defined terms are capitalised wherever they are used.
 
-1.1. **"Extension"** means the browser extension "Browser Security" in the version installed on the Device, including its source code, its bundled data files and its user interface.
+1.1. **"Extension"** means the browser extension "Browser Security Shield" in the version installed on the Device, including its source code, its bundled data files and its user interface.
 
 1.2. **"Developer"** means Vikentii Pachovskii, the creator and copyright holder of the Extension, and, collectively with him, every other person who holds copyright in a contribution to the Extension as identified in the source files as "Browser Security contributors". The Developer acts as a natural person and not as a legal entity unless a later version of this Policy states otherwise.
 
@@ -337,20 +337,20 @@ Volatile Memory is released when the respective component stops. The Browser sto
 
 # Часть Б. Русская версия
 
-# Browser Security — Политика безопасности и обработки данных
+# Browser Security Shield — Политика безопасности и обработки данных
 
 | | |
 |---|---|
-| Версия документа | 1.1 |
+| Версия документа | 1.2 |
 | Дата вступления в силу | 1 декабря 2026 г. |
-| Применяется к | Browser Security версии 2.0.0 и каждой последующей версии до замены настоящей Политики |
+| Применяется к | Browser Security Shield версии 2.0.0 и каждой последующей версии до замены настоящей Политики |
 | Языки | Английский (Часть A) и русский (Часть Б). Преимущественная версия определяется пунктом A.18 / Б.18 |
 
 ## Б.1. Термины и определения
 
 В настоящей Политике используются следующие термины. Определённые термины пишутся с заглавной буквы во всех местах их употребления.
 
-1.1. **«Расширение»** — расширение браузера «Browser Security» в версии, установленной на Устройстве, включая его исходный код, входящие в него файлы данных и пользовательский интерфейс.
+1.1. **«Расширение»** — расширение браузера «Browser Security Shield» в версии, установленной на Устройстве, включая его исходный код, входящие в него файлы данных и пользовательский интерфейс.
 
 1.2. **«Разработчик»** — Vikentii Pachovskii (Викентий Пачовский), создатель и правообладатель Расширения, а также совместно с ним каждое иное лицо, обладающее авторским правом на вклад в Расширение, указанное в исходных файлах как «Browser Security contributors». Разработчик действует как физическое лицо, а не как юридическое лицо, если последующая редакция настоящей Политики не устанавливает иное.
 

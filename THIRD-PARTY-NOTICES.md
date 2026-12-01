@@ -1,6 +1,6 @@
 # Third-Party Notices
 
-Browser Security is licensed under the GNU General Public License version 3 ([LICENSE](LICENSE)).
+Browser Security Shield is licensed under the GNU General Public License version 3 ([LICENSE](LICENSE)).
 Copyright (C) 2026 Vikentii Pachovskii and Browser Security contributors.
 
 The package includes the following third-party components. Their original licenses remain in force for those components.

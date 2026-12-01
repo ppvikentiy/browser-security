@@ -37,7 +37,7 @@
     tools.timezone(g,()=>fp('timezone'),()=>fp('languages'),values,method,report);
     const devices = tools.devices(g,restricted,report,method,getter);
     for (const key of ['open', 'deleteDatabase']) method(g.IDBFactory?.prototype, key, function (native, args) { if (restricted('indexedDB')) { report('device', `worker.indexedDB.${key}`); return devices.failedRequest(); } return Reflect.apply(native, this, args); });
-    for (const [ctor, keys] of [[g.CacheStorage, ['open', 'has', 'match', 'keys', 'delete']], [g.Cache, ['match', 'matchAll', 'add', 'addAll', 'put', 'delete', 'keys']]]) for (const key of keys) method(ctor?.prototype, key, function (native, args) { if (restricted('cache')) { report('device', `worker.cache.${key}`); return Promise.reject(new DOMException('Blocked by Browser Security', 'NotAllowedError')); } return Reflect.apply(native, this, args); });
+    for (const [ctor, keys] of [[g.CacheStorage, ['open', 'has', 'match', 'keys', 'delete']], [g.Cache, ['match', 'matchAll', 'add', 'addAll', 'put', 'delete', 'keys']]]) for (const key of keys) method(ctor?.prototype, key, function (native, args) { if (restricted('cache')) { report('device', `worker.cache.${key}`); return Promise.reject(new DOMException('Blocked by Browser Security Shield', 'NotAllowedError')); } return Reflect.apply(native, this, args); });
     // Restore entry-script URL semantics changed by the bootstrap blob.
     const resolve = input => { try { return new URL(String(input), originalURL).href; } catch { return input; } };
     for (const key of ['importScripts']) if (typeof g[key] === 'function') { const native = g[key]; g[key] = tools.mask(function(...args) {return Reflect.apply(native, g, args.map(resolve));},native); }

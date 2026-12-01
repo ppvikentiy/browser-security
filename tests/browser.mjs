@@ -480,7 +480,7 @@ try {
     const cdp = await context.newCDPSession(page), worlds = [];
     cdp.on('Runtime.executionContextCreated', ({ context }) => worlds.push(context));
     await cdp.send('Runtime.enable');
-    const isolated = worlds.find(w => w.origin === `chrome-extension://${extensionId}` || w.name === 'Browser Security');
+    const isolated = worlds.find(w => w.origin === `chrome-extension://${extensionId}` || w.name === 'Browser Security Shield');
     assert.ok(isolated, JSON.stringify(worlds));
     const evaluate = expression => cdp.send('Runtime.evaluate', { contextId: isolated.id, expression, returnByValue: true, awaitPromise: true });
     await evaluate("Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{window.__copied=text;}}})");

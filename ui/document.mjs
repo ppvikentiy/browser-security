@@ -17,7 +17,7 @@ if (!Object.hasOwn(DOCUMENTS, file)) {
   title.textContent = t('documentUnavailable');
 } else {
   title.textContent = `${t(DOCUMENTS[file])} — ${file}`;
-  document.title = `${file} · Browser Security`;
+  document.title = `${file} · Browser Security Shield`;
   try {
     const response = await fetch(chrome.runtime.getURL(file));
     if (!response.ok) throw new Error(String(response.status));

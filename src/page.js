@@ -26,7 +26,7 @@
   const active = module => !!(config?.active && config.settings[module]?.enabled);
   const fp = group => active('fingerprint') && config.settings.fingerprint.groups[group];
   const val = key => config.settings.fingerprint.values[key];
-  const denied = () => new DOMException('Blocked by Browser Security', 'NotAllowedError');
+  const denied = () => new DOMException('Blocked by Browser Security Shield', 'NotAllowedError');
   const sendBridge = value => { if (bridgePort && signForBridge) portPost.call(bridgePort, signForBridge(value)); };
   function flushEgress() {
     cancel(egressTimer); egressTimer=null;
@@ -280,7 +280,7 @@
   method(window.MediaDevices?.prototype, 'enumerateDevices', function (original, args) { return Promise.resolve(Reflect.apply(original, this, args)).then(devices => { if (!restricted('media')) return devices; report('device', 'media.enumerateDevices'); return devices.filter(d => d.kind === 'audiooutput'); }); });
   for (const key of ['getCurrentPosition', 'watchPosition']) method(window.Geolocation?.prototype, key, function (original, args) {
     if (!restricted('geolocation')) return Reflect.apply(original, this, args);
-    report('device', `geolocation.${key}`); setTimeout(() => { if (typeof args[1] === 'function') args[1]({ code: 1, message: 'Blocked by Browser Security', PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3 }); }, 0);
+    report('device', `geolocation.${key}`); setTimeout(() => { if (typeof args[1] === 'function') args[1]({ code: 1, message: 'Blocked by Browser Security Shield', PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3 }); }, 0);
     return key === 'watchPosition' ? 0 : undefined;
   });
 
@@ -288,10 +288,10 @@
     if (!active('network') || localKind(config.host)) return false;
     try { const url = new URL(raw instanceof Request ? raw.url : String(raw), document.baseURI); const kind = localKind(url.hostname); return ['http:', 'https:', 'ws:', 'wss:'].includes(url.protocol) && kind && config.settings.network[kind]; } catch { return false; }
   }
-  method(window, 'fetch', function (original, args) { if(active('egress')) describeEgress(args[0],egressTools.data(args[1],'body'),'fetch',egressTools.data(args[1],'method') || (args[0] instanceof Request ? args[0].method : 'GET')); if (blockedURL(args[0])) { report('network', 'fetch.blocked'); return Promise.reject(new TypeError('Blocked by Browser Security')); } return Reflect.apply(original, this, args); }, () => active('network') || active('egress'));
+  method(window, 'fetch', function (original, args) { if(active('egress')) describeEgress(args[0],egressTools.data(args[1],'body'),'fetch',egressTools.data(args[1],'method') || (args[0] instanceof Request ? args[0].method : 'GET')); if (blockedURL(args[0])) { report('network', 'fetch.blocked'); return Promise.reject(new TypeError('Blocked by Browser Security Shield')); } return Reflect.apply(original, this, args); }, () => active('network') || active('egress'));
   const xhrURLs = new WeakMap();
   method(XMLHttpRequest.prototype, 'open', function (original, args) { xhrURLs.set(this,{url:args[1],method:args[0]}); return Reflect.apply(original, this, args); });
-  method(XMLHttpRequest.prototype, 'send', function (original, args) { const request=xhrURLs.get(this); if(request) describeEgress(request.url,args[0],'xhr',request.method); if (blockedURL(request?.url)) { report('network', 'xhr.blocked'); throw new DOMException('Blocked by Browser Security', 'SecurityError'); } return Reflect.apply(original, this, args); });
+  method(XMLHttpRequest.prototype, 'send', function (original, args) { const request=xhrURLs.get(this); if(request) describeEgress(request.url,args[0],'xhr',request.method); if (blockedURL(request?.url)) { report('network', 'xhr.blocked'); throw new DOMException('Blocked by Browser Security Shield', 'SecurityError'); } return Reflect.apply(original, this, args); });
   method(Navigator.prototype, 'sendBeacon', function (original, args) { describeEgress(args[0],args[1],'beacon','POST'); if (blockedURL(args[0])) { report('network', 'beacon.blocked'); return false; } return Reflect.apply(original, this, args); }, () => active('network') || active('egress'));
   method(window.HTMLFormElement?.prototype,'submit',function (original,args) { if(active('egress')) {try {noteEgress(egressTools.form(this,document.baseURI,document.currentScript?.src || null));flushEgress();} catch { /* Metadata only. */ }} return Reflect.apply(original,this,args); },()=>active('egress'));
   const queueTask=queueMicrotask;
@@ -302,7 +302,7 @@
   },true);
   fingerprintTools.wrapConstructor(window, 'WebSocket', (target, args, newTarget) => {
     if (active('egress')) describeEgress(args[0], undefined, 'websocket', 'GET');
-    if (blockedURL(args[0])) { report('network', 'websocket.blocked'); throw new DOMException('Blocked by Browser Security', 'SecurityError'); }
+    if (blockedURL(args[0])) { report('network', 'websocket.blocked'); throw new DOMException('Blocked by Browser Security Shield', 'SecurityError'); }
     return Reflect.construct(target, args, newTarget);
   });
   // Payloads over an open socket are reported like request bodies.
@@ -313,7 +313,7 @@
   }, () => active('egress'));
   fingerprintTools.wrapConstructor(window, 'EventSource', (target, args, newTarget) => {
     if (active('egress')) describeEgress(args[0], undefined, 'eventsource', 'GET');
-    if (blockedURL(args[0])) { report('network', 'eventsource.blocked'); throw new DOMException('Blocked by Browser Security', 'SecurityError'); }
+    if (blockedURL(args[0])) { report('network', 'eventsource.blocked'); throw new DOMException('Blocked by Browser Security Shield', 'SecurityError'); }
     return Reflect.construct(target, args, newTarget);
   });
   // Tracking pixels carry data in the query string of an image address.
