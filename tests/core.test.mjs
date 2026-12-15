@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Vikentii Pachovskii and Browser Security contributors
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CLEAN_PARAMS, enabledRulesets, DEFAULTS, ADS_DOMAINS, TRACKER_DOMAINS, AD_SELECTORS, clone, merge, validate, patchSettings, loadSettings, normalizeDomains, matchesHost, localKind, buildRules, threatReasons } from '../src/core.mjs';
+import { CLEAN_PARAMS, FINGERPRINTER_DOMAINS, FINGERPRINTER_CDNS, FINGERPRINTER_PATHS, enabledRulesets, DEFAULTS, ADS_DOMAINS, TRACKER_DOMAINS, AD_SELECTORS, clone, merge, validate, patchSettings, loadSettings, normalizeDomains, matchesHost, localKind, buildRules, threatReasons } from '../src/core.mjs';
 
 test('defaults enable only focus and copy; every group has its own switch', () => {
   assert.deepEqual(validate(DEFAULTS), DEFAULTS);
@@ -69,7 +69,7 @@ test('tab pause and exceptions override blocking AND spoofed headers', () => {
   assert.equal(paused.action.type, 'allow');
   assert.ok(rules.filter(r => ['block', 'modifyHeaders'].includes(r.action.type)).every(r => r.priority < paused.priority));
   assert.ok(rules.find(r => r.action.type === 'allowAllRequests'));
-  for (const rule of rules.filter(r => r.action.type !== 'allow' && r.action.type !== 'allowAllRequests')) assert.deepEqual(rule.condition.excludedInitiatorDomains, ['example.com']);
+  for (const rule of rules.filter(r => r.action.type !== 'allow' && r.action.type !== 'allowAllRequests')) assert.deepEqual(rule.action.requestHeaders && rule.condition.resourceTypes.includes('main_frame') ? rule.condition.excludedRequestDomains : rule.condition.excludedInitiatorDomains, ['example.com']);
 });
 test('embedded network probes are independent and local tabs are exempt', () => {
   const s = clone(DEFAULTS); s.network.enabled = true;
@@ -156,7 +156,8 @@ test('clean links, HTTPS upgrade and GPC rules follow their switches, pause and 
   let rules = buildRules(s).rules;
   assert.ok(!rules.some(r => ['redirect', 'upgradeScheme'].includes(r.action.type)));
   s.privacy.enabled = true; s.privacy.gpc = true; s.threat.httpsUpgrade = true;
-  rules = buildRules(s, [], [], ['nohttps.test']).rules;
+  s.threat.exceptions = ['nohttps.test'];
+  rules = buildRules(s).rules;
   const cleans = rules.filter(r => r.action.type === 'redirect'), clean = cleans[0], re = { test: url => cleans.some(r => new RegExp(r.condition.regexFilter).test(url)) };
   assert.deepEqual(clean.action.redirect.transform.queryTransform.removeParams, CLEAN_PARAMS);
   assert.equal(clean.condition.isUrlFilterCaseSensitive, true); assert.deepEqual(clean.condition.excludedRequestDomains, ['skip.test']);
@@ -178,4 +179,86 @@ test('bundled filter lists follow their modules and the global switch', () => {
   s.ads.enabled = true; s.privacy.enabled = true; assert.deepEqual(enabledRulesets(s), ['easylist', 'easyprivacy']);
   s.ads.network = false; s.privacy.lists = false; assert.deepEqual(enabledRulesets(s), []);
   s.ads.network = true; s.enabled = false; assert.deepEqual(enabledRulesets(s), []);
+});
+
+test('identifier stripping, fingerprinting services and link unwrapping each follow their own switch', () => {
+  const s = clone(DEFAULTS); s.privacy.enabled = true; s.excluded = ['skip.test'];
+  const kinds = settings => { const { rules, labels } = buildRules(settings); return { rules, labels, has: label => rules.filter(r => labels[r.id] === label) }; };
+  let built = kinds(s);
+  const headers = built.rules.find(r => r.action.type === 'modifyHeaders' && !built.labels[r.id]);
+  assert.ok(headers.action.requestHeaders.some(h => h.header === 'x-client-data' && h.operation === 'remove'));
+  assert.equal(built.has('request.etag').length, 0, 'ETag cannot be stripped through DNR: the HTTP cache adds validators below it');
+  const fp = built.has('request.fingerprinter');
+  assert.deepEqual(fp[0].condition.requestDomains, FINGERPRINTER_DOMAINS); assert.deepEqual(fp.slice(1).map(r => r.condition.urlFilter), FINGERPRINTER_PATHS);
+  assert.ok(fp.slice(1).every(r => r.condition.requestDomains.join() === FINGERPRINTER_CDNS.join() && !r.condition.regexFilter));
+  assert.ok(fp.every(r => !r.condition.resourceTypes.includes('main_frame')));
+  const unwrap = built.has('request.unwrapped');
+  assert.equal(unwrap.length, globalThis.BSUnwrap.filters.length); assert.ok(unwrap.every(r => r.condition.resourceTypes.join() === 'main_frame' && r.condition.excludedRequestDomains.includes('skip.test')));
+  const cdnHit = u => FINGERPRINTER_PATHS.some(path => u.includes(path));
+  assert.ok(cdnHit('https://cdn.jsdelivr.net/npm/@fingerprintjs/fingerprintjs@4/dist/fp.min.js')); assert.ok(!cdnHit('https://cdn.jsdelivr.net/npm/jquery@3/dist/jquery.min.js'));
+  s.privacy.stripIds = false; s.privacy.fingerprinters = false; s.privacy.unwrapLinks = false;
+  built = kinds(s);
+  assert.equal(built.has('request.fingerprinter').length + built.has('request.unwrapped').length, 0);
+  assert.ok(!(built.rules.find(r => r.action.type === 'modifyHeaders')?.action.requestHeaders || []).some(h => h.header === 'x-client-data'));
+  s.privacy.stripIds = true; s.privacy.enabled = false;
+  assert.equal(kinds(s).rules.filter(r => !r.action.type.startsWith('allow')).length, 0, 'everything stays off while the Privacy module is off');
+});
+test('a module exception turns off only that module for the site, and bundled lists only when both owners except it', async () => {
+  const { siteSettings, siteModulesOff, SITE_MODULES } = await import('../src/core.mjs');
+  assert.ok(!SITE_MODULES.includes('webrtc'), 'WebRTC is browser-wide');
+  for (const m of SITE_MODULES) assert.deepEqual(DEFAULTS[m].exceptions, []);
+  const s = clone(DEFAULTS);
+  Object.assign(s.ads, { enabled: true, lists: true }); Object.assign(s.privacy, { enabled: true, lists: true, gpc: true });
+  Object.assign(s.fingerprint, { enabled: true }); s.fingerprint.groups.navigator = true; s.device.enabled = true;
+  s.device.exceptions = ['VK.ru', 'vk.ru']; s.fingerprint.exceptions = ['site.test'];
+  const v = validate(s);
+  assert.deepEqual(v.device.exceptions, ['vk.ru'], 'normalized like every domain list');
+  assert.deepEqual(siteModulesOff(v, 'm.vk.ru'), ['device']);
+  const page = siteSettings(v, 'm.vk.ru');
+  assert.equal(page.device.enabled, false); assert.equal(page.fingerprint.enabled, true); assert.equal(v.device.enabled, true, 'stored settings are untouched');
+  assert.equal(siteSettings(v, 'other.test'), v);
+  let { rules } = buildRules(v);
+  const headers = rules.filter(r => r.action.type === 'modifyHeaders');
+  const identityRules = headers.filter(r => r.action.requestHeaders.some(h => h.header === 'user-agent'));
+  assert.equal(headers.length, 3, 'identity (page + subresources) and privacy headers split when their exceptions differ');
+  const page_ = identityRules.find(r => r.condition.resourceTypes.includes('main_frame'));
+  assert.deepEqual(page_.condition.excludedRequestDomains, ['site.test']); assert.ok(!page_.condition.excludedInitiatorDomains, 'a page opened from an excepted site is still spoofed');
+  const identity = identityRules.find(r => r !== page_);
+  assert.deepEqual(identity.condition.excludedInitiatorDomains, ['site.test']); assert.deepEqual(identity.condition.excludedRequestDomains, ['site.test']);
+  assert.ok(!headers.find(r => !identityRules.includes(r)).condition.excludedInitiatorDomains, 'GPC still sent on site.test');
+  assert.ok(!rules.some(r => r.priority === 4), 'device exceptions never lift lists');
+  v.ads.exceptions = ['shop.test'];
+  ({ rules } = buildRules(v));
+  assert.ok(rules.filter(r => r.condition.requestDomains?.includes(ADS_DOMAINS[0])).every(r => r.condition.excludedInitiatorDomains.includes('shop.test')));
+  assert.ok(rules.filter(r => r.condition.requestDomains?.includes(TRACKER_DOMAINS[0]) && r.action.type === 'block' && r.condition.resourceTypes.includes('script')).some(r => !r.condition.excludedInitiatorDomains?.includes('shop.test')), 'privacy trackers stay blocked');
+  assert.ok(!rules.some(r => r.priority === 4), 'one owner is not enough while the other list is on');
+  v.privacy.exceptions = ['shop.test'];
+  const free = buildRules(v).rules.find(r => r.priority === 4);
+  assert.deepEqual(free.action, { type: 'allow' }); assert.deepEqual(free.condition.initiatorDomains, ['shop.test']);
+  assert.ok(!free.condition.resourceTypes.includes('main_frame'));
+  v.privacy.lists = false; v.privacy.exceptions = [];
+  assert.deepEqual(buildRules(v).rules.find(r => r.priority === 4).condition.initiatorDomains, ['shop.test'], 'the only list on follows its owner');
+});
+
+test('early settings travel with documents: no seeds or domain lists, one variant per kind of exception', async () => {
+  const { buildEarlyRules, HEADER_PRIORITY } = await import('../src/core.mjs');
+  const decode = rule => JSON.parse(Buffer.from(/desc="([^"]*)"/.exec(rule.action.responseHeaders[0].value)[1], 'base64').toString('utf8'));
+  const s = clone(DEFAULTS);
+  s.fingerprint.enabled = true; s.egress.trusted = ['secret.test']; s.excluded = ['off.test'];
+  let rules = buildEarlyRules(s, 100);
+  assert.deepEqual(rules.map(r => r.id), [100, 101]);
+  assert.ok(rules.every(r => r.priority === HEADER_PRIORITY && r.condition.excludedRequestDomains[0] === 'off.test'));
+  assert.deepEqual(rules.map(r => decode(r).worker), [true, false]);
+  assert.ok(rules[0].condition.excludedResponseHeaders && rules[1].condition.responseHeaders, 'the worker flag is set only without a CSP header');
+  assert.ok(!JSON.stringify(decode(rules[0])).includes('secret.test'));
+  assert.deepEqual(buildEarlyRules(s, 1, false).map(r => decode(r).worker), [false]);
+  s.device.enabled = true; s.fingerprint.exceptions = ['site.test']; s.focus.exceptions = ['a.site.test'];
+  rules = buildEarlyRules(s, 1, false);
+  const forPage = domain => rules.filter(r => r.condition.resourceTypes[0] === 'main_frame' && (!r.condition.requestDomains || r.condition.requestDomains.includes(domain)) && !r.condition.excludedRequestDomains?.some(d => domain === d || domain.endsWith(`.${d}`)));
+  for (const [domain, fingerprint, focus] of [['other.test', true, true], ['site.test', false, true], ['a.site.test', false, false]]) {
+    assert.equal(forPage(domain).length, 1, domain);
+    const settings = decode(forPage(domain)[0]).settings;
+    assert.deepEqual([settings.fingerprint.enabled, settings.focus.enabled], [fingerprint, focus], domain);
+  }
+  s.enabled = false; assert.deepEqual(buildEarlyRules(s), []);
 });

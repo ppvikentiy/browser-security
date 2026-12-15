@@ -1,14 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Vikentii Pachovskii and Browser Security contributors
-import { DEFAULTS, CATEGORIES, AD_SELECTORS, RULESETS, enabledRulesets, clone, loadSettings, patchSettings, validate, merge, matchesHost, localKind, buildRules, threatReasons } from './core.mjs';
+import { DEFAULTS, CATEGORIES, AD_SELECTORS, RULESETS, enabledRulesets, enhancedWarning, vpnMode, clone, loadSettings, patchSettings, validate, merge, matchesHost, localKind, buildRules, buildEarlyRules, reachedLocalName, threatReasons, siteSettings, siteModulesOff } from './core.mjs';
 import { workerPolicy } from './worker-policy.mjs';
 import { pageKey, warningPolicy, dismissWarning } from './warning-state.mjs';
 import {recordEgress,egressView,sensitiveDestination,pruneEgress} from './egress-store.mjs';
 
 let settings = clone(DEFAULTS), paused = {}, redirects = {}, tabStats = {}, stats = { sites: {} }, privacyState = {}, categories = {};
 let lastError = '';
-let workerPolicies = {}, sharedWorkers = {};
+let workerPolicies = {}, sharedWorkers = {}, cspCondition = true, coverageGaps = {}, localNames = [];
+// Address the top document of each tab was received from (webRequest), in memory only.
+const topAddresses = new Map();
+const GAP_CONTEXTS = ['worker', 'sharedWorker', 'serviceWorker', 'localName'], GAP_REASONS = ['csp', 'early', 'conflict', 'unsupported', 'reached'];
 let warningDismissals = {}, fingerprintSessionKey;
+// Hosts whose warnings the User hid for this browser session ("on this site").
+let mutedSites = new Set();
 const sessionSeeds = new Map();
 const cosmeticSheets = new Map();
 let egressReports = {};
@@ -16,10 +21,6 @@ const currentDocuments = new Map(), frameDocuments = new Map(), recentHosts = ne
 let queue = Promise.resolve();
 let rulesSignature = '';
 let localTabIds = new Set();
-// Hosts whose HTTPS failed after an automatic upgrade: plain HTTP for this
-// browser session only (the threat module still flags them as HTTP).
-let httpOnlyHosts = new Set();
-const upgrades = new Map();
 let ruleLabels = {}, rulesetSignature = '';
 // Static list rules use ids below this bound; exceptions (allow) use ids above.
 const LIST_ALLOW_ID = 900000;
@@ -54,9 +55,14 @@ const serial = fn => { const result = queue.then(fn); queue = result.catch(() =>
 const hostOf = url => { try { return new URL(url).hostname; } catch { return ''; } };
 const usable = tab => /^https?:\/\//.test(tab?.url || '');
 const privacyOptions = () => [
-  ['webrtc', chrome.privacy?.network?.webRTCIPHandlingPolicy, settings.webrtc.enabled, settings.webrtc.policy],
+  // "With VPN" mode (Enhanced protection) forces the strictest WebRTC policy and disables prediction.
+  ['webrtc', chrome.privacy?.network?.webRTCIPHandlingPolicy, settings.webrtc.enabled || vpnMode(settings), vpnMode(settings) ? 'disable_non_proxied_udp' : settings.webrtc.policy],
   ['hyperlinkAuditing', chrome.privacy?.websites?.hyperlinkAuditingEnabled, settings.privacy.hyperlinkAuditing, false],
-  ['prediction', chrome.privacy?.network?.networkPredictionEnabled, settings.privacy.prediction, false]
+  ['prediction', chrome.privacy?.network?.networkPredictionEnabled, settings.privacy.prediction || vpnMode(settings), false],
+  // Advertising features of the browser itself (Privacy Sandbox), where present.
+  ['topics', chrome.privacy?.websites?.topicsEnabled, settings.privacy.adApis, false],
+  ['fledge', chrome.privacy?.websites?.fledgeEnabled, settings.privacy.adApis, false],
+  ['adMeasurement', chrome.privacy?.websites?.adMeasurementEnabled, settings.privacy.adApis, false]
 ];
 async function applyPrivacy() {
   for (const [key, api, enabled, value] of privacyOptions()) {
@@ -80,12 +86,30 @@ async function applyRules() {
   const localTabs = tabs.filter(t => localKind(hostOf(t.url))).map(t => t.id).sort((a,b)=>a-b);
   localTabIds = new Set(localTabs);
   await applyRulesets();
-  const built = buildRules(settings, Object.keys(paused).map(Number), localTabs, [...httpOnlyHosts]);
-  const signature = JSON.stringify(built.rules); if(signature === rulesSignature) return;
-  const previous = await chrome.declarativeNetRequest.getSessionRules();
-  await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: previous.map(r => r.id), addRules: built.rules });
+  const pausedTabs = Object.keys(paused).map(Number);
+  const built = buildRules(settings, pausedTabs, localTabs, localNames);
+  const early = condition => buildEarlyRules(settings, built.rules.length + 1, condition);
+  const signature = JSON.stringify([built.rules, early(cspCondition)]); if(signature === rulesSignature) return;
+  // Header rules are dynamic: they survive a browser restart, so the very first page
+  // already gets spoofed headers and early settings. Paused tabs are lifted by a
+  // session allowAllRequests rule. Everything else is per session.
+  const isHeader = rule => rule.action.type === 'modifyHeaders';
+  const api = chrome.declarativeNetRequest;
+  const [previous, dynamic] = await Promise.all([api.getSessionRules(), api.getDynamicRules()]);
+  const apply = async condition => {
+    await api.updateSessionRules({ removeRuleIds: previous.map(r => r.id), addRules: built.rules.filter(rule => !isHeader(rule)) });
+    await api.updateDynamicRules({ removeRuleIds: dynamic.map(r => r.id), addRules: [...built.rules.filter(isHeader), ...early(condition)] });
+  };
+  try { await apply(cspCondition); }
+  catch (error) {
+    if (!cspCondition) throw error;
+    // Chrome before 128 has no response-header conditions: workers started by the
+    // first script then stay native until the full configuration arrives.
+    await apply(false);
+    cspCondition = false;
+  }
   categories = built.categories;
-  ruleLabels = Object.fromEntries(built.rules.map(rule => [rule.id, { modifyHeaders: 'request.headers', redirect: 'request.cleaned', upgradeScheme: 'request.upgraded' }[rule.action.type] || 'request.blocked']));
+  ruleLabels = Object.fromEntries(built.rules.map(rule => [rule.id, built.labels?.[rule.id] || { modifyHeaders: 'request.headers', redirect: 'request.cleaned', upgradeScheme: 'request.upgraded' }[rule.action.type] || 'request.blocked']));
   rulesSignature=signature;
 }
 // Static filter lists (manifest rule_resources) are switched on and off here;
@@ -118,12 +142,20 @@ const importSessionKey = hex => crypto.subtle.importKey('raw', Uint8Array.from(h
 const ready = (async () => {
   // Restricting storage is defence in depth; failure must not stop protection.
   await chrome.storage.local.setAccessLevel?.({ accessLevel: 'TRUSTED_CONTEXTS' }).catch(() => {});
-  const [saved, session, tabs] = await Promise.all([chrome.storage.local.get(['settings', 'stats']), chrome.storage.session.get(['paused', 'redirects', 'tabStats', 'workerPolicies', 'sharedWorkers', 'warningDismissals', 'fingerprintSessionKey','egressReports','documentState','httpOnly']), chrome.tabs.query({})]);
+  // Discard legacy automatic HTTP exceptions; connection errors never grant
+  // permission to downgrade a future navigation.
+  await chrome.storage.session.remove('httpOnly');
+  const [saved, session, tabs] = await Promise.all([chrome.storage.local.get(['settings', 'stats']), chrome.storage.session.get(['paused', 'redirects', 'tabStats', 'workerPolicies', 'sharedWorkers', 'warningDismissals', 'fingerprintSessionKey','egressReports','documentState','mutedSites','coverageGaps','localNames']), chrome.tabs.query({})]);
   restoreDocumentState(session.documentState, tabs);
-  if (Array.isArray(session.httpOnly)) httpOnlyHosts = new Set(session.httpOnly.filter(host => typeof host === 'string' && /^[a-z0-9.-]{1,253}$/.test(host)).slice(-500));
   settings = loadSettings(saved.settings);
+  if (session.coverageGaps && typeof session.coverageGaps === 'object') coverageGaps = session.coverageGaps;
+  if (Array.isArray(session.localNames)) localNames = session.localNames.filter(name => typeof name === 'string' && name.length <= 253).slice(-200);
+  if (Array.isArray(session.mutedSites)) mutedSites = new Set(session.mutedSites.filter(host => typeof host === 'string' && host.length <= 253).slice(-500));
   stats = saved.stats?.sites && typeof saved.stats.sites === 'object' ? saved.stats : { sites: {} };
   boundStats();
+  // Statistics are kept only while the User has switched them on; data from
+  // earlier versions or from before switching off is deleted.
+  if (!settings.statistics && Object.keys(stats.sites).length) { stats = { sites: {} }; await chrome.storage.local.set({ stats }); }
   paused = session.paused || {}; redirects = session.redirects || {}; tabStats = session.tabStats || {};
   egressReports = session.egressReports && typeof session.egressReports === 'object' ? session.egressReports : {};
   for (const id of Object.keys(egressReports)) if (!tabs.some(tab=>tab.id === Number(id))) delete egressReports[id];
@@ -156,6 +188,7 @@ async function saveSettings(next, changeFingerprintActivation = false) {
   try {
     await applyRules(); await applyPrivacy();
     await chrome.storage.local.set({ settings });
+    if (previous.statistics && !settings.statistics) { clearTimeout(statsTimer); statsTimer = null; dirtyBadges.clear(); stats = { sites: {} }; tabStats = {}; await Promise.all([chrome.storage.local.set({ stats }), chrome.storage.session.set({ tabStats })]); }
     lastError = '';
   } catch (error) {
     settings = previous;
@@ -178,13 +211,16 @@ async function pageState(sender) {
     sessionSeeds.set(host, new DataView(digest).getUint32(0));
   }
   const sessionSeed = sessionSeeds.get(host);
+  // Modules excepted for this top-level site are off in all of its frames.
+  const site = siteSettings(settings, host);
   const policy = workerPolicies[`${tab?.id}:${sender.frameId}`];
   const policyMatches = policy && (policy.documentId && sender.documentId ? policy.documentId === sender.documentId : policy.digest === await policyDigest(sender.url || ''));
-  const egressAlert = settings.egress.enabled && settings.egress.warnings ? egressView(egressReports,tab?.id).find(record=>record.sourceHost === host && sensitiveDestination(record,host,settings.egress.trusted)) : null;
+  const egressAlert = site.egress.enabled && site.egress.warnings ? egressView(egressReports,tab?.id).find(record=>record.sourceHost === host && sensitiveDestination(record,host,site.egress.trusted)) : null;
   return {
-    settings, active, host, workerPolicy: policyMatches ? policy.policy : { known: false, allowed: false }, reasons: active && sender.frameId === 0 ? threatReasons(topURL, settings.threat, redirects[tab.id]) : [],
-    selectors: active && settings.ads.enabled && settings.ads.cosmetic ? [...AD_SELECTORS, ...settings.ads.selectors] : [],
-    top: sender.frameId === 0, sessionSeed, warning: warningPolicy(warningDismissals, tab?.id, topURL),egressAlert
+    settings: site, active, host, workerPolicy: policyMatches ? policy.policy : { known: false, allowed: false }, reasons: active && sender.frameId === 0 ? threatReasons(topURL, site.threat, redirects[tab.id]) : [],
+    selectors: active && site.ads.enabled && site.ads.cosmetic ? [...AD_SELECTORS, ...site.ads.selectors] : [],
+    top: sender.frameId === 0, sessionSeed, warning: mutedSites.has(host) ? { muted: true, hideUntil: 0 } : warningPolicy(warningDismissals, tab?.id, topURL), egressAlert,
+    notice: active && sender.frameId === 0 && enhancedWarning(host, site) ? { text: settings.enhanced.warnText } : null
   };
 }
 async function policyDigest(url) {
@@ -192,7 +228,7 @@ async function policyDigest(url) {
   return [...new Uint8Array(digest)].map(byte=>byte.toString(16).padStart(2,'0')).join('');
 }
 async function record(tabId, host, counts, detail = {}) {
-  if (!host || !Number.isInteger(tabId) || tabId < 0) return;
+  if (!settings.statistics || !host || !Number.isInteger(tabId) || tabId < 0) return;
   if (!Object.hasOwn(stats.sites, host)) Object.defineProperty(stats.sites, host, { value: { counts: {}, updated: 0 }, writable: true, enumerable: true, configurable: true });
   const site = stats.sites[host];
   if (!tabStats[tabId]) tabStats[tabId] = { host, counts: {} };
@@ -252,10 +288,20 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
     await ready;
     if (sender.id !== chrome.runtime.id) throw new Error('Invalid sender');
     if (message.type === 'page') return pageState(sender);
+    if (message.type === 'coverage') {
+      // Contexts that run without protection on the current page of the tab (popup note).
+      if (!sender.tab || !GAP_CONTEXTS.includes(message.context) || !GAP_REASONS.includes(message.reason)) throw new Error('Invalid coverage report');
+      const tab = await chrome.tabs.get(sender.tab.id).catch(() => null);
+      if (!usable(tab)) return {};
+      const entry = coverageGaps[tab.id] ||= [];
+      const key = `${message.context}.${message.reason}`;
+      if (!entry.includes(key) && entry.length < 10) { entry.push(key); await chrome.storage.session.set({ coverageGaps }); }
+      return {};
+    }
     if (message.type === 'egress') {
       if (!sender.tab || !Array.isArray(message.entries)) throw new Error('Document required');
       const tab = await chrome.tabs.get(sender.tab.id).catch(()=>null);
-      if (!usable(tab) || !settings.enabled || !settings.egress.enabled || paused[tab.id] || matchesHost(hostOf(tab.url),settings.excluded)) return {};
+      if (!usable(tab) || !settings.enabled || !settings.egress.enabled || paused[tab.id] || matchesHost(hostOf(tab.url),[...settings.excluded,...settings.egress.exceptions])) return {};
       if (hostOf(tab.url) !== hostOf(sender.tab.url)) return {};
       const expected = frameDocuments.get(`${tab.id}:${sender.frameId}`);
       if (expected && sender.documentId && expected !== sender.documentId) return {};
@@ -270,7 +316,7 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
     }
     if (message.type === 'cosmetics') {
       if (!sender.tab || !Number.isInteger(sender.frameId)) throw new Error('Document required');
-      const active = settings.enabled && !paused[sender.tab.id] && !matchesHost(hostOf(sender.tab.url),settings.excluded) && settings.ads.enabled && settings.ads.cosmetic;
+      const active = settings.enabled && !paused[sender.tab.id] && !matchesHost(hostOf(sender.tab.url),[...settings.excluded,...settings.ads.exceptions]) && settings.ads.enabled && settings.ads.cosmetic;
       const allowed = new Set(active ? [...AD_SELECTORS,...settings.ads.selectors] : []);
       const selectors = Array.isArray(message.selectors) ? message.selectors.filter(selector=>allowed.has(selector) && !/[{}]/.test(selector)) : [];
       const css = selectors.map(selector=>`${selector} { display: none !important; }`).join('\n');
@@ -286,10 +332,18 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
       // MessageSender.url can retain the original document URL after pushState.
       // Check the frame origin and the isolated bridge's current URL separately.
       if (!sender.tab || sender.frameId !== 0 || !requested || requested !== topURL || !pageKey(sender.url) || new URL(sender.url).origin !== new URL(topURL).origin) throw new Error('Top-level document required');
+      if (message.action === 'muteSite') {
+        // Hide warnings for this host in every tab until the browser closes.
+        const site = hostOf(sender.tab.url); mutedSites.delete(site); mutedSites.add(site);
+        while (mutedSites.size > 500) mutedSites.delete(mutedSites.values().next().value);
+        await chrome.storage.session.set({ mutedSites: [...mutedSites] });
+        await broadcast();
+        return { warning: { muted: true, hideUntil: 0 } };
+      }
       const next = dismissWarning(warningDismissals, sender.tab.id, sender.tab.url, message.action);
       await chrome.storage.session.set({ warningDismissals:next }); warningDismissals = next;
       await chrome.tabs.sendMessage(sender.tab.id, { type:'refresh' }).catch(() => {});
-      return { warning:warningPolicy(warningDismissals, sender.tab.id, sender.tab.url) };
+      return { warning: mutedSites.has(hostOf(sender.tab.url)) ? { muted: true, hideUntil: 0 } : warningPolicy(warningDismissals, sender.tab.id, sender.tab.url) };
     }
     if (message.type === 'sharedWorker') {
       if (!sender.tab || typeof sender.url !== 'string') throw new Error('Document required');
@@ -318,7 +372,7 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
       case 'state': {
         let tab = null;
         if (Number.isInteger(message.tabId)) tab = await chrome.tabs.get(message.tabId).catch(() => null);
-        return { settings, stats, privacyState,networkCounters:chrome.runtime.getManifest?.().permissions.includes('declarativeNetRequestFeedback') === true,egress:egressView(egressReports), error: lastError, tab: tab ? { id: tab.id, url: usable(tab) ? tab.url : '', host: hostOf(tab.url), paused: !!paused[tab.id], excluded: matchesHost(hostOf(tab.url), settings.excluded), counts: tabStats[tab.id]?.counts || {},egress:egressView(egressReports,tab.id) } : null };
+        return { settings, stats, privacyState,networkCounters:chrome.runtime.getManifest?.().permissions.includes('declarativeNetRequestFeedback') === true,egress:egressView(egressReports), error: lastError, tab: tab ? { id: tab.id, url: usable(tab) ? tab.url : '', host: hostOf(tab.url), paused: !!paused[tab.id], excluded: matchesHost(hostOf(tab.url), settings.excluded), modulesOff: siteModulesOff(settings, hostOf(tab.url)), gaps: coverageGaps[tab.id] || [], counts: tabStats[tab.id]?.counts || {},egress:egressView(egressReports,tab.id) } : null };
       }
       case 'patch': return { settings: await saveSettings(patchSettings(settings, message.path, message.value), message.path === 'fingerprint.enabled' || message.path === 'fingerprint' && !!message.value && Object.hasOwn(message.value, 'enabled')) };
       case 'merge': return { settings: await saveSettings(validate(merge(settings, message.patch)), Object.hasOwn(message.patch?.fingerprint || {}, 'enabled')) };
@@ -370,11 +424,11 @@ chrome.tabs.onUpdated.addListener((tabId, change) => {
 });
 chrome.tabs.onRemoved.addListener(tabId => {
   serial(async () => {
-    await ready; delete paused[tabId]; delete redirects[tabId]; delete tabStats[tabId]; delete warningDismissals[tabId]; delete egressReports[tabId]; currentDocuments.delete(tabId);
+    await ready; delete paused[tabId]; delete redirects[tabId]; delete tabStats[tabId]; delete coverageGaps[tabId]; topAddresses.delete(tabId); delete warningDismissals[tabId]; delete egressReports[tabId]; currentDocuments.delete(tabId);
     for (const key of Object.keys(workerPolicies)) if (key.startsWith(`${tabId}:`)) delete workerPolicies[key];
     for (const key of frameDocuments.keys()) if (key.startsWith(`${tabId}:`)) frameDocuments.delete(key);
     for (const key of cosmeticSheets.keys()) if (key.startsWith(`${tabId}:`)) cosmeticSheets.delete(key);
-    recentHosts.delete(tabId); dirtyBadges.delete(tabId); upgrades.delete(tabId); saveDocumentState();
+    recentHosts.delete(tabId); dirtyBadges.delete(tabId); unwrappedNavigations.delete(tabId); saveDocumentState();
     await chrome.storage.session.set({ paused, redirects, tabStats, workerPolicies, warningDismissals,egressReports }); await applyRules();
   }).catch(error => { lastError = error.message; });
 });
@@ -386,11 +440,6 @@ chrome.webRequest?.onBeforeRedirect?.addListener(details=>{
   chain.count=Math.min(50,chain.count+1);chain.crossHost+=Number(hostOf(details.url) !== hostOf(details.redirectUrl));chain.updated=now;
   redirectChains.set(details.tabId,chain);
   if(redirectChains.size>300) redirectChains.delete(redirectChains.keys().next().value);
-  // Remember automatic HTTP→HTTPS upgrades so a failed one can fall back.
-  if(details.url.startsWith('http://') && details.redirectUrl === `https://${details.url.slice(7)}`) {
-    upgrades.set(details.tabId,{host:hostOf(details.url),url:details.url,updated:now});
-    if(upgrades.size>300) upgrades.delete(upgrades.keys().next().value);
-  }
 },{urls:['http://*/*','https://*/*'],types:['main_frame']});
 chrome.webNavigation.onCommitted.addListener(details => {
   if (details.documentId) { const key = `${details.tabId}:${details.frameId}`; frameDocuments.delete(key); frameDocuments.set(key,details.documentId); saveDocumentState(); }
@@ -401,46 +450,49 @@ chrome.webNavigation.onCommitted.addListener(details => {
     await ready;
     const chain=redirectChains.get(details.tabId);redirectChains.delete(details.tabId);
     redirects[details.tabId] = chain && Date.now()-chain.updated<30000 ? {count:chain.count,crossHost:chain.crossHost} : {count:0,crossHost:0};
-    delete tabStats[details.tabId];
+    delete tabStats[details.tabId]; delete coverageGaps[details.tabId];
     currentDocuments.set(details.tabId,details.documentId || 'current'); saveDocumentState();
-    await chrome.storage.session.set({ redirects, tabStats,egressReports });
+    await chrome.storage.session.set({ redirects, tabStats,egressReports,coverageGaps });
     await badge(details.tabId);
     await chrome.tabs.sendMessage(details.tabId, { type: 'refresh' }).catch(() => {});
   }).catch(error => { lastError = error.message; });
 });
-chrome.webNavigation.onErrorOccurred?.addListener(details => {
-  if (details.frameId !== 0) return;
-  const upgrade = upgrades.get(details.tabId);
-  if (!upgrade || Date.now() - upgrade.updated > 60000 || !details.url?.startsWith('https://') || hostOf(details.url) !== upgrade.host) return;
-  upgrades.delete(details.tabId);
-  // One fallback per host: if the site itself redirects HTTP to a broken HTTPS,
-  // retrying would loop.
-  if (httpOnlyHosts.has(upgrade.host)) return;
-  // Not an HTTPS failure: the user stopped or replaced the navigation, the name
-  // does not resolve or the device is offline (plain HTTP would fail as well).
-  if (/ERR_ABORTED|ERR_BLOCKED_BY_|ERR_NAME_NOT_RESOLVED|ERR_NAME_RESOLUTION_FAILED|ERR_INTERNET_DISCONNECTED|ERR_NETWORK_CHANGED|ERR_ADDRESS_UNREACHABLE|ERR_PROXY_/.test(details.error || '')) return;
+// Link unwrapping fallback (privacy.unwrapLinks). A DNR rule blocks the
+// top-level request to a known redirect page before it is sent; here the tab
+// is sent to the destination carried in the address instead. Links clicked in
+// pages are usually rewritten earlier by the isolated content script.
+const unwrapFilters = globalThis.BSUnwrap.filters.map(filter => new RegExp(filter));
+const unwrappedNavigations = new Map();
+function unwrapNavigation(details) {
+  if (details.frameId !== 0 || details.tabId < 0 || !unwrapFilters.some(filter => filter.test(details.url || ''))) return;
+  const destination = globalThis.BSUnwrap.target(details.url);
+  if (!destination) return;
   serial(async () => {
     await ready;
-    if (!settings.enabled || !settings.threat.httpsUpgrade) return;
-    httpOnlyHosts.delete(upgrade.host); httpOnlyHosts.add(upgrade.host);
-    while (httpOnlyHosts.size > 500) httpOnlyHosts.delete(httpOnlyHosts.values().next().value);
-    await chrome.storage.session.set({ httpOnly: [...httpOnlyHosts] });
-    await applyRules();
-    record(details.tabId, upgrade.host, { network: 1 }, { network: { 'upgrade.fallback': 1 } });
-    // Reopen over HTTP only if the tab still shows the failed address; never
-    // override a navigation the user started in the meantime.
-    const tab = await chrome.tabs.get(details.tabId).catch(() => null);
-    const shown = tab?.pendingUrl || tab?.url || '';
-    if (shown === details.url || shown === upgrade.url || shown.startsWith('chrome-error://')) await chrome.tabs.update(details.tabId, { url: upgrade.url });
+    // Same conditions as the DNR rule: a paused tab or an excluded redirect host is not blocked.
+    if (!settings.enabled || !settings.privacy.enabled || !settings.privacy.unwrapLinks || paused[details.tabId] || matchesHost(hostOf(details.url), [...settings.excluded, ...settings.privacy.exceptions])) return;
+    const previous = unwrappedNavigations.get(details.tabId);
+    if (previous?.url === details.url && Date.now() - previous.time < 5000) return;
+    unwrappedNavigations.set(details.tabId, { url: details.url, time: Date.now() });
+    if (unwrappedNavigations.size > 300) unwrappedNavigations.delete(unwrappedNavigations.keys().next().value);
+    record(details.tabId, hostOf(details.url), { ads: 1 }, { ads: { 'link.unwrapped': 1 } });
+    await chrome.tabs.update(details.tabId, { url: destination });
   }).catch(error => { lastError = error.message; });
+}
+chrome.webNavigation.onBeforeNavigate?.addListener(unwrapNavigation);
+chrome.webNavigation.onErrorOccurred?.addListener(details => {
+  if (/ERR_BLOCKED_BY_CLIENT/.test(details.error || '')) unwrapNavigation(details);
 });
+// HTTPS failures stay on the browser error page. Never retry over HTTP or
+// infer a host exception from a connection/certificate failure.
 chrome.tabs.onActivated.addListener(({ tabId }) => serial(async () => { await ready; await badge(tabId); }).catch(() => {}));
 if(chrome.runtime.getManifest?.().permissions.includes('declarativeNetRequestFeedback') ?? true) chrome.declarativeNetRequest.onRuleMatchedDebug?.addListener(info => {
   // Outside the serial queue: counting is synchronous and in memory, so a burst
   // of matched requests does not delay page configuration messages.
   ready.then(async () => {
     // Rule ids are only unique within one ruleset.
-    const session = !info.rule.rulesetId || info.rule.rulesetId === '_session';
+    // Dynamic header rules share the id sequence of the session rules.
+    const session = !info.rule.rulesetId || info.rule.rulesetId === '_session' || info.rule.rulesetId === '_dynamic';
     const category = session ? categories[info.rule.ruleId] : info.rule.ruleId < LIST_ALLOW_ID ? RULESET_CATEGORY[info.rule.rulesetId] : null;
     if (!category || category === 'allow' || info.request.tabId < 0) return;
     const label = session ? ruleLabels[info.rule.ruleId] || 'request.blocked' : `list.${info.rule.rulesetId}`;
@@ -449,6 +501,21 @@ if(chrome.runtime.getManifest?.().permissions.includes('declarativeNetRequestFee
   }).catch(() => {});
 });
 chrome.runtime.onInstalled.addListener(() => serial(async () => { await ready; await chrome.storage.local.set({ settings }); }).catch(() => {}));
+// Local network by name (network.names). DNR sees only the name in the address, and the
+// browser resolves it after the rules ran. The answer's address shows that a public page
+// reached a local service through a name; that name is then blocked for later requests.
+chrome.webRequest?.onResponseStarted?.addListener(details => {
+  if (details.type === 'main_frame') { if (details.ip) topAddresses.set(details.tabId, details.ip); else topAddresses.delete(details.tabId); return; }
+  const host = reachedLocalName(details, { settings, topAddress: topAddresses.get(details.tabId), paused: !!paused[details.tabId] });
+  if (!host) return;
+  serial(async () => {
+    await ready;
+    const entry = coverageGaps[details.tabId] ||= [];
+    if (!entry.includes('localName.reached') && entry.length < 10) entry.push('localName.reached');
+    if (!localNames.includes(host)) { localNames = [...localNames, host].slice(-200); await applyRules(); }
+    await chrome.storage.session.set({ localNames, coverageGaps });
+  }).catch(() => {});
+}, { urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] });
 chrome.webRequest?.onHeadersReceived.addListener(details => {
   if (details.tabId < 0 || details.statusCode < 200 || details.statusCode >= 300) return;
   const key = `${details.tabId}:${details.frameId}`;

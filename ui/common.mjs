@@ -16,7 +16,7 @@ export const el = (tag, attributes = {}, children = []) => {
   node.append(...children); return node;
 };
 export const get = (object, path) => path.split('.').reduce((v, k) => v[k], object);
-export const modules = ['focus', 'fingerprint', 'network', 'webrtc', 'ads', 'privacy', 'egress', 'device', 'threat', 'copy'];
+export const modules = ['focus', 'fingerprint', 'network', 'webrtc', 'ads', 'privacy', 'egress', 'device', 'threat', 'enhanced', 'copy'];
 export const sum = counts => Object.values(counts || {}).reduce((a, b) => a + b, 0);
 const statusTimers = new WeakMap();
 export function expireSavedStatus(node) {

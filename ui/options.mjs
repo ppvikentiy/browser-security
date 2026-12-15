@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Vikentii Pachovskii and Browser Security contributors
-import { EVENTS, PRESETS, BROWSER_PRESETS, BrowserIdentity, CATEGORIES } from '../src/core.mjs';
+import { EVENTS, PRESETS, BROWSER_PRESETS, BrowserIdentity, CATEGORIES, RULE_SETS, SITE_MODULES } from '../src/core.mjs';
 import { api, el, get, modules, sum, expireSavedStatus } from './common.mjs';
 let state, section = location.hash.slice(1) || 'overview', pending = 0, saveFailed = false, browserDraftDirty = false;
 const browserKeys = Object.keys(BrowserIdentity.create());
@@ -38,7 +38,9 @@ function field(path, type = 'boolean', options = {}) {
   } else if (type === 'list') input = el('textarea', { value: value.join('\n'), spellcheck: false, rows: 4 });
   else input = el('input', { type: type === 'boolean' ? 'checkbox' : type, ...(type === 'boolean' ? { checked: value, className: 'switch' } : { value }), ...options.bounds });
   input.dataset.path = path; input.setAttribute('aria-label', t(labelKey));
-  const privacyKey = path === 'webrtc.enabled' ? 'webrtc' : ['privacy.referer', 'privacy.hyperlinkAuditing', 'privacy.prediction'].includes(path) ? path.split('.')[1] : null;
+  // The advertising-API switch controls three browser policies: show the first one that is not controllable.
+  const troubled = key => { const s = state.privacyState[key]; return s && (s.error || ['controlled_by_other_extensions', 'not_controllable', 'unavailable'].includes(s.level)); };
+  const privacyKey = ['webrtc.enabled', 'enhanced.vpn'].includes(path) ? 'webrtc' : ['privacy.referer', 'privacy.hyperlinkAuditing', 'privacy.prediction'].includes(path) ? path.split('.')[1] : path === 'privacy.adApis' ? ['topics', 'fledge', 'adMeasurement'].find(troubled) || 'topics' : null;
   const privacy = privacyKey && state.privacyState[privacyKey];
   if (privacy && (privacy.error || ['controlled_by_other_extensions', 'not_controllable', 'unavailable'].includes(privacy.level))) caption.append(el('small', { className: 'control-warning', text: t(privacy.error || privacy.level === 'unavailable' ? 'settingUnavailable' : privacy.level) }));
   input.addEventListener('change', async () => {
@@ -49,7 +51,7 @@ function field(path, type = 'boolean', options = {}) {
     if (path === 'fingerprint.values.fonts') message.patch.fingerprint.groups = { fonts: true };
     if (path === 'fingerprint.values.language') message = { type: 'merge', patch: { fingerprint: { values: { language: next, languages: [next, ...state.settings.fingerprint.values.languages.filter(l => l !== next)] } } } };
     if (path === 'fingerprint.values.languages' && next.length) message = { type: 'merge', patch: { fingerprint: { values: { language: next[0], languages: next } } } };
-    const ok = await mutate(message, ['language', 'theme', 'reducedMotion', 'enabled', 'fingerprint.enabled'].includes(path) || !!privacyKey);
+    const ok = await mutate(message, ['language', 'theme', 'reducedMotion', 'enabled', 'fingerprint.enabled', 'statistics', 'enhanced.enabled', 'enhanced.trackers', 'enhanced.warnings'].includes(path) || !!privacyKey);
     if (!ok) {
       // Another settings window may have changed the switch since rendering.
       // Revert to the current confirmed state, never the captured initial one.
@@ -93,19 +95,22 @@ function render() {
       panel.append(toggles('focus', ['enabled', 'strict', 'devtools']), note('devtoolsNote'), group('events', events), note('focusNote')); break;
     }
     case 'fingerprint': renderFingerprint(); break;
-    case 'network': panel.append(toggles('network', ['enabled', 'loopback', 'private', 'ipv6', 'embedded']), note('networkNote')); break;
+    case 'network': panel.append(toggles('network', ['enabled', 'loopback', 'private', 'ipv6', 'embedded', 'names']), note('networkNote')); break;
     case 'webrtc': panel.append(group(null, field('webrtc.enabled'), field('webrtc.policy', 'select', { items: ['default_public_interface_only', 'disable_non_proxied_udp'].map(v => [v, v]) }), note('globalNote'))); break;
     case 'ads': panel.append(toggles('ads', ['enabled', 'network', 'lists', 'telemetry', 'cosmetic', 'popups']), note('telemetryNote'), note('listsNote'), group('customRules', domains('ads.domains'), field('ads.selectors', 'list'))); break;
-    case 'privacy': panel.append(toggles('privacy', ['enabled', 'broad', 'lists', 'cleanUrls', 'gpc']), note('gpcNote'), group(null, domains('privacy.domains')), group('browserPrivacy', note('globalNote'), field('privacy.referer'), field('privacy.hyperlinkAuditing'), field('privacy.prediction'))); break;
+    case 'privacy': panel.append(toggles('privacy', ['enabled', 'broad', 'lists', 'cleanUrls', 'unwrapLinks', 'stripIds', 'fingerprinters', 'gpc']), note('privacyExtraNote'), note('gpcNote'), group(null, domains('privacy.domains')), group('browserPrivacy', note('globalNote'), field('privacy.referer'), field('privacy.hyperlinkAuditing'), field('privacy.prediction'), field('privacy.adApis'), note('adApisNote'))); break;
     case 'egress': panel.append(toggles('egress',['enabled','warnings']),note('egressNote'),group(null,domains('egress.trusted'),domains('egress.blocked')),el('button',{text:t('clearEgress'),onclick:()=>mutate({type:'clearEgress'},true)}),renderEgress()); break;
-    case 'device': panel.append(toggles('device', ['enabled', 'storage', 'indexedDB', 'cache', 'media', 'geolocation', 'lockdown']), note('deviceNote')); break;
+    case 'device': panel.append(toggles('device', ['enabled', 'storage', 'indexedDB', 'cache', 'media', 'geolocation', 'clipboard', 'lockdown']), note('deviceNote'), note('clipboardNote')); break;
     case 'threat': panel.append(toggles('threat', ['httpsUpgrade']), note('httpsUpgradeNote'), toggles('threat', ['enabled', 'http', 'hosts', 'stacked', 'structure', 'redirects']), group(null, field('threat.threshold', 'number', { bounds: { min: 2, max: 30, step: 1 } }), domains('threat.domains'), domains('threat.whitelist')), note('threatNote')); break;
+    case 'enhanced': renderEnhanced(); break;
     case 'copy': panel.append(toggles('copy', ['enabled', 'highlight']), group(null, field('copy.color', 'color'), field('copy.opacity', 'number', { bounds: { min: 0, max: 100 } })), note('copyNote')); break;
-    case 'excluded': panel.append(group(null, domains('excluded')), note('globalNote')); break;
+    case 'excluded': panel.append(group(null, domains('excluded')), note('globalNote'), note('excludedModulesNote')); break;
     case 'general': panel.append(group(null, field('language', 'select', { items: [['ru', 'Русский'], ['en', 'English'], ['uk', 'Українська']] }), field('theme', 'select', { items: [['light', 'light'], ['dark', 'dark']] }), field('reducedMotion'))); break;
     case 'stats': renderStats(); break;
     case 'about': panel.append(renderAbout()); break;
   }
+  // Every module that can act per site gets its own list of sites where only it is off.
+  if (SITE_MODULES.includes(section)) panel.append(group('siteExceptions', field(`${section}.exceptions`, 'list', { domain: true, label: 'moduleExceptions' }), note(['ads', 'privacy'].includes(section) ? 'moduleExceptionsListsNote' : 'moduleExceptionsNote')));
 }
 function fpStatus() {
   const node = document.querySelector('#fingerprint-state'); if (!node) return;
@@ -127,7 +132,7 @@ function renderFingerprint() {
   const select = el('select', { id: 'device-profile', 'aria-label': t('deviceProfile') });
   for (const key of ['desktop', 'laptop', 'mobile', 'custom']) select.append(el('option', { value: key, text: t(key), selected: state.settings.fingerprint.preset === key }));
   panel.append(group('hardwareTab', profileRow('deviceProfile', select, () => applyProfile({ preset: select.value, ...(PRESETS[select.value] ? { values: PRESETS[select.value] } : {}) }, ['screen', 'window', 'dpr', 'cpu', 'memory', 'webgl'])), field('fingerprint.groups.mediaQueries', 'boolean', { label:'mediaQueries' })));
-  const groups = { screen: ['width', 'height', 'availWidth', 'availHeight','colorDepth'], window: ['innerWidth', 'innerHeight', 'outerWidth', 'outerHeight'], dpr: ['dpr'], cpu: ['cpu'], memory: ['memory'], battery: ['batteryLevel', 'charging', 'chargingTime', 'dischargingTime'], webgl: ['vendor', 'renderer'], canvas: ['noise'], fonts: ['fonts'], timezone: ['timezone', 'offset'], languages: ['language', 'languages'], connection:['effectiveType','rtt','downlink','saveData'], audio:[],voices:[] };
+  const groups = { screen: ['width', 'height', 'availWidth', 'availHeight','colorDepth'], window: ['innerWidth', 'innerHeight', 'outerWidth', 'outerHeight'], dpr: ['dpr'], cpu: ['cpu'], memory: ['memory'], battery: ['batteryLevel', 'charging', 'chargingTime', 'dischargingTime'], webgl: ['vendor', 'renderer'], canvas: ['noise'], fonts: ['fonts'], timezone: ['timezone', 'offset'], languages: ['language', 'languages'], connection:['effectiveType','rtt','downlink','saveData'], hardware:[], audio:[],voices:[] };
   for (const [key, values] of Object.entries(groups)) {
     const fields = [];
     if (key === 'languages' || key === 'timezone') {
@@ -207,6 +212,25 @@ function browserEditor() {
   });
   return group('browserIdentity', form);
 }
+// "Enhanced protection": rule sets with neutral names (the settings must not
+// reveal a country), set trackers, warning banner, "With VPN" mode.
+function renderEnhanced() {
+  const e = state.settings.enhanced, sets = el('div', { className: 'rule-sets' });
+  const chips = items => el('div', { className: 'rule-set-chips' }, items.map(text => el('code', { className: 'chip', text })));
+  const row = (label, hint, items, off) => el('div', { className: `rule-set-row${off ? ' off' : ''}` }, [el('div', { className: 'rule-set-label' }, [el('strong', { text: `${t(label)} · ${items.length}` }), el('small', { text: t(hint) })]), chips(items)]);
+  for (const [id, set] of Object.entries(RULE_SETS)) {
+    const blocked = [...set.trackers, ...set.trackerPaths.map(path => `${path.domains[0]}${path.urlFilter}`)];
+    sets.append(el('article', { className: 'rule-set' }, [
+      el('label', { className: 'rule-set-head' }, [el('input', { type: 'checkbox', checked: e.sets.includes(id), 'data-set': id, 'aria-label': t(id), onchange: () => mutate({ type: 'patch', path: 'enhanced.sets', value: [...sets.querySelectorAll('input[data-set]:checked')].map(n => n.dataset.set) }) }), el('span', { text: t(id) })]),
+      row('setBlocked', 'setBlockedHint', blocked, !e.trackers),
+      row('setWarned', 'setWarnedHint', set.warn, !e.warnings)]));
+  }
+  panel.append(toggles('enhanced', ['enabled']), note('enhancedNote'),
+    group('enhancedSets', sets),
+    group(null, field('enhanced.trackers'), field('enhanced.warnings'), field('enhanced.vpn'), note('vpnNote')),
+    group('enhancedCustom', domains('enhanced.warnDomains'), domains('enhanced.allowDomains'), field('enhanced.warnText', 'text', { bounds: { maxLength: 300, placeholder: t('noticeText') } }), note('warnTextNote')),
+    group('statisticsGroup', field('statistics'), note('statisticsNote')));
+}
 function renderStats() {
   if(!state.networkCounters) panel.append(note('networkCountersUnavailable'));
   const records = Object.entries(state.stats.sites).sort((a, b) => b[1].updated - a[1].updated);
@@ -223,6 +247,8 @@ function renderStats() {
     }
   }
   table.append(body);
+  panel.append(group(null, field('statistics'), note('statisticsNote')));
+  if (!state.settings.statistics) panel.append(el('p', { className: 'empty', text: t('statisticsOff') }));
   panel.append(el('button', { text: t('clear'), onclick: () => mutate({ type: 'clearStats' }, true) }), records.length ? el('div', { className: 'table-wrap' }, [table]) : el('p', { className: 'empty', text: t('noStats') }), note('statsNote'));
 }
 // Outgoing-data report: grouped by source page, one readable card per

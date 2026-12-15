@@ -2,7 +2,7 @@
 
 Chrome/Edge extension (Manifest V3, Chromium ≥ 120) for privacy protection: suppression of focus signals, fingerprint spoofing, restrictions on local-network and device access, ad and tracker filtering, link cleaning, HTTPS upgrade, Global Privacy Control, an outgoing-data report and warnings about suspicious addresses.
 
-- Version: 2.0.1
+- Version: 3.0.1
 - Creator: Vikentii Pachovskii
 - Repository: https://github.com/ppvikentiy/browser-security
 - License: GNU GPL v3 ([LICENSE](LICENSE)); third-party components — [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)
@@ -71,7 +71,7 @@ The build downloads no code. The package contains runtime files, documentation a
 |---|---|---|
 | Service worker | `src/background.mjs` (ES module) | Extension background |
 | MAIN-world content scripts | `channel-main.js`, `browser-identity.js`, `fingerprint-tools.js`, `worker-runtime.js`, `worker-launcher.js`, `egress.js`, `net-kind.js`, `page.js` | `document_start`, `all_frames`, `match_origin_as_fallback`, page world |
-| Isolated-world content scripts | `channel.js`, `i18n.js`, `content.js` | `document_start`, `all_frames`, `match_origin_as_fallback` |
+| Isolated-world content scripts | `channel.js`, `i18n.js`, `unwrap.js`, `content.js` | `document_start`, `all_frames`, `match_origin_as_fallback` |
 | Action popup | `ui/popup.html` → `ui/popup.mjs` | Extension page |
 | Options (including the About section) | `ui/options.html` → `ui/options.mjs` | Extension page |
 | Document viewer | `ui/document.html?file=<name>` → `ui/document.mjs` | Extension page; shows bundled `LICENSE`, `SECURITY.md`, `THIRD-PARTY-NOTICES.md`, `README*.md` as plain text (closed list) |
@@ -84,13 +84,13 @@ The order of MAIN-world files matters: `page.js` uses the globals created by the
 | Permission | Use |
 |---|---|
 | `storage` | `chrome.storage.local` (settings, statistics), `chrome.storage.session` (session state) |
-| `tabs` | Tab URL for site, pause and exclusion decisions; `tabs.sendMessage`, `tabs.update` (HTTPS fallback) |
+| `tabs` | Tab URL for site, pause and exclusion decisions; `tabs.sendMessage`, `tabs.update` (link unwrapping) |
 | `scripting` | `scripting.insertCSS`/`removeCSS` for cosmetic filtering |
 | `declarativeNetRequest` | Dynamic session rules and static rulesets |
 | `declarativeNetRequestFeedback` | Development build only: `onRuleMatchedDebug` for network counters |
 | `privacy` | `webRTCIPHandlingPolicy`, `hyperlinkAuditingEnabled`, `networkPredictionEnabled` |
-| `webNavigation` | `onCommitted` (document ids, per-tab host history), `onErrorOccurred` (HTTPS fallback) |
-| `webRequest` | `onBeforeRedirect` (redirect chains, HTTPS upgrade tracking), `onHeadersReceived` (CSP for worker start-up) |
+| `webNavigation` | `onCommitted` (document ids, per-tab host history), `onErrorOccurred` (link unwrapping) |
+| `webRequest` | `onBeforeRedirect` (redirect chains), `onHeadersReceived` (CSP for worker start-up) |
 | `clipboardWrite` | Copy helper |
 | `host_permissions: http://*/*, https://*/*` | Content-script injection, DNR redirects |
 
@@ -140,11 +140,19 @@ Principles:
 | Local network | `network` | off | DNR: blocks public pages from reaching loopback/private/IPv6 ULA/link-local; MAIN: early rejection of `fetch`/XHR/beacon/WebSocket/EventSource |
 | WebRTC | `webrtc` | off | `chrome.privacy.network.webRTCIPHandlingPolicy` |
 | Ads & popups | `ads` | off | DNR: built-in list and EasyList; cosmetic CSS; automatic-popup blocking |
-| Privacy | `privacy` | off | DNR: trackers and EasyPrivacy, link cleaning, `Sec-GPC`, `Referer` removal; `chrome.privacy` (hyperlink auditing, prediction) |
+| Privacy | `privacy` | off | DNR: trackers and EasyPrivacy, link cleaning, blocking of link-redirect pages, fingerprinting services, `Sec-GPC`, `Referer` and `X-Client-Data` removal; `chrome.privacy` (hyperlink auditing, prediction) |
 | Outgoing data | `egress` | off | MAIN: submission metadata; DNR: blocking chosen hosts |
 | Devices & data | `device` | off | MAIN + workers: storage, IndexedDB, Cache API, camera/microphone/screen, geolocation |
 | Suspicious sites | `threat` | off | Address heuristics → warning; HTTPS upgrade (`threat.httpsUpgrade`, independent of `threat.enabled`) |
+| Enhanced protection | `enhanced` | off | Rule sets with neutral names: DNR blocking of set counters and ad networks; warning bar on set sites; "With VPN" mode (`chrome.privacy`) |
 | Copy helper | `copy` | on | isolated: Ctrl/⌘ + hover + Alt copies the element's visible text |
+
+Per-site module exceptions: every module except WebRTC (a browser-wide policy) has `<module>.exceptions`, a list of sites (with subdomains) where only that module is off; the rest of the protection keeps working. Unlike `excluded`, which turns everything off for a site:
+
+- Page features: `page` returns settings in which the excepted modules have `enabled: false` for the tab's top-level host; every frame of the tab follows it. Stored settings are unchanged.
+- DNR: each module's rules carry `excludedInitiatorDomains` (and, for header and redirect rules, `excludedRequestDomains`) = `excluded ∪ <module>.exceptions`. Identity headers (`User-Agent`, `Sec-CH-UA-*`, `Accept-Language`) follow `fingerprint`; `Referer`, `Sec-GPC`, `X-Client-Data` follow `privacy`; while both lists match they stay in one rule.
+- Bundled lists (EasyList → `ads`, EasyPrivacy → `privacy`) cannot be limited per initiator: a session `allow` (priority 4, above list rules 1–3, below every session rule) with `initiatorDomains` lifts them for a site only when the site is excepted in every module whose list is on.
+- The popup marks modules that are off for the active site ("off on this site").
 
 ### 4.1. Focus & visibility
 
@@ -179,6 +187,7 @@ Groups (`fingerprint.groups.*`) are independent:
 | `connection` | `NetworkInformation.prototype.effectiveType/rtt/downlink/saveData` |
 | `audio` | `OfflineAudioContext.prototype.startRendering`, `AnalyserNode.prototype.getFloatFrequencyData/getFloatTimeDomainData` (noise ±5·10⁻⁸) |
 | `voices` | `SpeechSynthesis.prototype.getVoices()` → `[]` |
+| `hardware` | WebGPU `GPUAdapterInfo` (vendor consistent with the WebGL profile, other fields empty), `Keyboard.getLayoutMap()` (refused), `screen.isExtended` (`false`) and `getScreenDetails()` (refused), `StorageManager.estimate().quota` (fixed 153,636,308,582 bytes, as Chrome on a 256 GB disk), `performance.memory.jsHeapSizeLimit` (raised to the 64-bit desktop value 4,294,705,152 when lower) |
 
 The mode (`fingerprint.mode`) defines the seed used for GPU and parameter selection:
 
@@ -206,7 +215,7 @@ Host classification — `BSNet.localKind(host)` (`src/net-kind.js`):
 | `'ipv6'` | `fc00::/7`, `fe80::/10`, IPv4-mapped (`::ffff:a.b.c.d`, `::ffff:xxxx:yyyy`) local IPv4 |
 | `null` | anything else |
 
-DNR rules block requests from public pages (tabs showing a local address are excluded via `excludedTabIds`). `network.embedded = false` restricts blocking to `xmlhttprequest`, `websocket`, `webtransport`, `ping`. Navigating to a local address from the address bar is not blocked.
+DNR rules block requests from public pages (tabs showing a local address are excluded via `excludedTabIds`). `network.names`: when a host name answers a public page (whose document came from a non-local IP) from a local IP, the name joins a session list (≤ 200) and is blocked for later requests; pages on that name itself are not affected. `network.embedded = false` restricts blocking to `xmlhttprequest`, `websocket`, `webtransport`, `ping`. Navigating to a local address from the address bar is not blocked.
 
 ### 4.4. Ads & popups
 
@@ -221,8 +230,12 @@ DNR rules block requests from public pages (tabs showing a local address are exc
 - Lists: static ruleset `easyprivacy` (`privacy.lists`).
 - Link cleaning (`privacy.cleanUrls`): removes the 33 `CLEAN_PARAMS` from `main_frame` and `sub_frame` URLs.
 - GPC (`privacy.gpc`): `Sec-GPC: 1` header; `Navigator.prototype.globalPrivacyControl` (or `WorkerNavigator`) → `true`; the property exists only while enabled.
+- Link-redirect pages (`privacy.unwrapLinks`): links of the form `google.com/url?q=…`, `l.facebook.com/l.php?u=…`, `l.messenger.com/l.php?u=…`, `l.instagram.com/?u=…`, `vk.com/away.php?to=…`, `youtube.com/redirect?q=…`, `steamcommunity.com/linkfilter/?url=…` open the destination directly. The isolated content script rewrites such a link when it is clicked (left, middle, context menu); as a fallback a case-sensitive DNR rule blocks the top-level request to the redirect page and the service worker opens the destination (`webNavigation.onBeforeNavigate`, `tabs.update`). Nested redirects are followed up to three levels; only `http`/`https` destinations are accepted. Short links (`t.co/…`) cannot be unwrapped.
+- Hidden identifier (`privacy.stripIds`): the `X-Client-Data` request header, which Google Chrome attaches to requests to Google services, is removed. ETag tracking is not addressed: Chrome's HTTP cache adds `If-None-Match` below the level at which extensions can change headers.
+- Fingerprinting services (`privacy.fingerprinters`): requests to `FINGERPRINTER_DOMAINS` (FingerprintJS hosts) and to FingerprintJS, ClientJS and ThumbmarkJS builds on jsDelivr, unpkg and cdnjs (`FINGERPRINTER_PATHS`, substring rules) are blocked. Dedicated anti-fraud vendors are not added to this list. However, the bundled EasyPrivacy list (`privacy.lists`) blocks most of them as third parties (ThreatMetrix, iovation, Sift, Forter, Kount, Signifyd, Seon), and some banks and shops use FingerprintJS itself for fraud prevention; on such sites, logging in or paying may fail. Pausing the tab, excluding the site or switching the list off restores them.
 - Referer (`privacy.referer`): header removed by a DNR rule.
 - Browser-wide policies: `privacy.hyperlinkAuditing` → `websites.hyperlinkAuditingEnabled = false`, `privacy.prediction` → `network.networkPredictionEnabled = false`.
+- Browser advertising features (`privacy.adApis`, browser-wide): `websites.topicsEnabled`, `websites.fledgeEnabled` and `websites.adMeasurementEnabled` are set to `false` where the browser provides them; otherwise the settings page shows the control as unavailable.
 
 ### 4.6. Devices & data
 
@@ -233,6 +246,7 @@ DNR rules block requests from public pages (tabs showing a local address are exc
 | `cache` | `CacheStorage`/`Cache` methods → `Promise.reject(NotAllowedError)` |
 | `media` | `getUserMedia`/`getDisplayMedia` → `NotAllowedError`; `enumerateDevices` keeps `audiooutput` only; `Permissions.query` for camera/microphone → `'denied'` |
 | `geolocation` | `getCurrentPosition`/`watchPosition` invoke the error callback with `PERMISSION_DENIED`; `Permissions.query` → `'denied'` |
+| `clipboard` | `Clipboard.read/readText/write/writeText` are rejected with `NotAllowedError` unless the page has a current user activation (`navigator.userActivation.isActive`); trusted `copy`/`cut` events of non-editable content are stopped at `window` in the capture phase, so page handlers cannot replace the copied text (the browser still copies the selection). Inputs, text areas and `contenteditable` elements are not affected |
 | `lockdown` | Assignments to intercepted methods are ignored (the wrapper is returned) |
 
 ### 4.7. Suspicious sites
@@ -241,7 +255,19 @@ DNR rules block requests from public pages (tabs showing a local address are exc
 
 HTTPS upgrade (`threat.httpsUpgrade`): see section 7.3.
 
-### 4.8. Copy helper
+### 4.8. Enhanced protection
+
+Rule sets (`RULE_SETS` in `src/core.mjs`) have neutral names (`set1`, shown as "Set 1") so that the settings do not reveal a country if the device is inspected. Presets for other regions can be added as further sets.
+
+- `enhanced.trackers`: blocks the set's counters and ad networks for every resource type except top-level pages (priority 10, statistics category `ads`, label `request.ruleset`). Set 1: `mc.yandex.ru`, `mc.yandex.com`, `an.yandex.ru`, `adfox.ru`, `top-fwz1.mail.ru`, `ad.mail.ru`, `counter.rambler.ru`, `counter.yadro.ru`, `rutarget.ru`, `adriver.ru`, `betweendigital.com`, `tns-counter.ru`, `mc.webvisor.org`, `mc.webvisor.com`, `yabs.yandex.ru`, `bs.yandex.ru`, `sync.rambler.ru`, `kraken.rambler.ru`, `ssp.rambler.ru`, `xray.mail.ru`, `r3.mail.ru`, `stat.radar.imgsmail.ru`, `stats.vk-portal.net`, `apptracer.ru`, `buzzoola.com`, `digitaltarget.ru`, `otm-r.com`, `ssp-rtb.sape.ru`, `cdn-rtb.sape.ru`, `acint.net`, `a.mts.ru`, `bumlam.com`, `upravel.com`, `programmatica.com`, `adhigh.net`, `hybrid.ai`, `skcrtxr.com`, `adx.com.ru`, `targetads.io`, `smi2.ru`, `24smi.net`, `gnezdo.ru`, `log.rutube.ru`, `stats.mos.ru`, `cnt.rambler.ru`, `rs.mail.ru`, `smi2.net`, `stat.media`, `mytopf.com`, `dmp.sbermarketing.ru`, `utraff.com`; on `vk.com`/`vk.ru` only URLs containing `/rtrg` (retargeting pixel, case-sensitive).
+- `enhanced.warnings`: opening a set site (and subdomains) or a host from `enhanced.warnDomains` shows the warning bar at the top of the page: "We do not recommend using this site. This service is required by law to store user data and hand it to the authorities on request." (or `enhanced.warnText`). Sites are never blocked. Set 1: `vk.com`, `vk.ru`, `ok.ru`, `mail.ru`, `yandex.ru`, `ya.ru`, `dzen.ru`, `max.ru`. `enhanced.allowDomains` suppresses the warning. Frames never show it.
+- `enhanced.vpn` ("With VPN"): forces the browser-wide WebRTC policy `disable_non_proxied_udp` and turns off network prediction, independently of the `webrtc` module and `privacy.prediction`; releasing the mode releases them unless those settings keep them. It does not replace a VPN, does not change the IP address and does not configure DNS.
+- Redirect pages of Yandex (`clck.yandex.ru`) and OK are not in the set: their link format could not be verified.
+- `r.mradx.net` is not in the set: besides ad creatives it serves VK and Mail.ru static files (fonts), so blocking it breaks those sites.
+
+Warning bar (all warnings: Enhanced protection, suspicious sites, outgoing data): a red bar across the top of the page in a closed shadow root; "Don't show on this site (session)" (`muteSite`) hides warnings for the host in every tab until the browser closes (`mutedSites`); "Close" (`mute`) hides it for the page in this tab for the session. Priority: Enhanced protection notice, then threat, then outgoing data.
+
+### 4.9. Copy helper
 
 Hold Ctrl (or ⌘), hover an element, press Alt — the element's `value` (inputs) or `innerText` is copied. Selection outline: `copy.highlight`, `copy.color`, `copy.opacity`.
 
@@ -259,7 +285,9 @@ Defaults — `DEFAULTS` in `src/core.mjs`. Leaf types are checked against the de
 | `language` | string | `'ru'` | `ru`, `en`, `uk` |
 | `theme` | string | `'light'` | `light`, `dark` |
 | `reducedMotion` | boolean | `false` | |
+| `statistics` | boolean | `false` | Collect protection statistics; switching off deletes `stats` and `tabStats` |
 | `excluded` | string[] | `[]` | Domains, normalized by `normalizeDomains` |
+| `<module>.exceptions` | string[] | `[]` | Every module except `webrtc`; domains, normalized; the module is off on these sites only |
 | `focus.enabled` | boolean | `true` | |
 | `focus.events` | string[] | all 8 events | Subset of `EVENTS`, no duplicates |
 | `focus.strict` | boolean | `false` | |
@@ -268,7 +296,7 @@ Defaults — `DEFAULTS` in `src/core.mjs`. Leaf types are checked against the de
 | `fingerprint.preset` | string | `'desktop'` | `desktop`, `laptop`, `mobile`, `custom` |
 | `fingerprint.browserPreset` | string | `'chrome-windows'` | Key of `BROWSER_PRESETS` or `custom` |
 | `fingerprint.mode` | string | `'domain'` | `domain`, `session`, `page`, `random` |
-| `fingerprint.groups.*` | boolean | see 4.2 | `screen, window, dpr, mediaQueries, cpu, memory, battery, webgl, canvas, workers, userAgent` — `true`; `timezone, navigator, languages, fonts, connection, audio, voices` — `false` |
+| `fingerprint.groups.*` | boolean | see 4.2 | `screen, window, dpr, mediaQueries, cpu, memory, battery, webgl, hardware, canvas, workers, userAgent` — `true`; `timezone, navigator, languages, fonts, connection, audio, voices` — `false` |
 | `fingerprint.values.width/height/availWidth/availHeight/innerWidth/innerHeight/outerWidth/outerHeight` | integer | 1920/1080/1920/1040/1440/900/1440/980 | 1…20000; `availWidth ≤ width`, `availHeight ≤ height` |
 | `fingerprint.values.dpr` | number | 1 | 0.25…8 |
 | `fingerprint.values.cpu` | integer | 16 | 1…128 |
@@ -299,7 +327,7 @@ Defaults — `DEFAULTS` in `src/core.mjs`. Leaf types are checked against the de
 | `fingerprint.values.languages` | string[] | `['en-US','en']` | Non-empty, BCP 47 |
 | `fingerprint.values.fonts` | string[] | Arial, Helvetica, Times New Roman, Courier New, Segoe UI | Allowed families |
 | `network.enabled` | boolean | `false` | |
-| `network.loopback/private/ipv6/embedded` | boolean | `true` | |
+| `network.loopback/private/ipv6/embedded/names` | boolean | `true` | |
 | `webrtc.enabled` | boolean | `false` | |
 | `webrtc.policy` | string | `'default_public_interface_only'` | or `'disable_non_proxied_udp'` |
 | `ads.enabled` | boolean | `false` | |
@@ -310,14 +338,15 @@ Defaults — `DEFAULTS` in `src/core.mjs`. Leaf types are checked against the de
 | `privacy.enabled` | boolean | `false` | |
 | `privacy.broad` | boolean | `false` | |
 | `privacy.lists`, `privacy.cleanUrls` | boolean | `true` | |
+| `privacy.unwrapLinks`, `privacy.stripIds`, `privacy.fingerprinters` | boolean | `true` | |
 | `privacy.gpc` | boolean | `false` | |
 | `privacy.domains` | string[] | `[]` | Domains |
-| `privacy.referer`, `privacy.hyperlinkAuditing`, `privacy.prediction` | boolean | `false` | |
+| `privacy.referer`, `privacy.hyperlinkAuditing`, `privacy.prediction`, `privacy.adApis` | boolean | `false` | `adApis`: browser-wide |
 | `egress.enabled` | boolean | `false` | |
 | `egress.warnings` | boolean | `true` | |
 | `egress.trusted`, `egress.blocked` | string[] | `[]` | Domains |
 | `device.enabled` | boolean | `false` | |
-| `device.storage/indexedDB/cache/media/geolocation` | boolean | `true` | |
+| `device.storage/indexedDB/cache/media/geolocation/clipboard` | boolean | `true` | |
 | `device.lockdown` | boolean | `false` | |
 | `threat.enabled` | boolean | `false` | Warnings |
 | `threat.httpsUpgrade` | boolean | `false` | Independent of `threat.enabled` |
@@ -327,6 +356,11 @@ Defaults — `DEFAULTS` in `src/core.mjs`. Leaf types are checked against the de
 | `copy.enabled`, `copy.highlight` | boolean | `true` | |
 | `copy.color` | string | `'#62a8ff'` | `#RRGGBB` |
 | `copy.opacity` | number | 80 | 0…100 |
+| `enhanced.enabled`, `enhanced.vpn` | boolean | `false` | |
+| `enhanced.trackers`, `enhanced.warnings` | boolean | `true` | |
+| `enhanced.sets` | string[] | `['set1']` | Keys of `RULE_SETS`, no duplicates |
+| `enhanced.warnDomains`, `enhanced.allowDomains` | string[] | `[]` | Domains, normalized |
+| `enhanced.warnText` | string | `''` | ≤ 300 characters, no control characters; empty = standard text |
 
 Domain normalization (`normalizeDomains`): trim, lower-case, strip a leading `*.` and a trailing dot, IDN → punycode via `URL`, de-duplicate. Error: empty value, `*` elsewhere, whitespace, `/ : ? # @`. A domain matches the host itself and all subdomains (`matchesHost`).
 
@@ -369,12 +403,12 @@ Property: a value of the wrong type cannot enable a module; valid user values ar
 | `workerPolicies` | `{ "tabId:frameId": { documentId, policy } \| { digest, policy } }`, ≤ 1024; `digest` = HMAC(`document:` + URL without fragment) |
 | `sharedWorkers` | `{ [HMAC(original|type)]: { url: blobURL, updated } }`, ≤ 512 |
 | `warningDismissals` | `{ [tabId]: [{ url, muted, hideUntil }] }`, ≤ 50 per tab |
+| `mutedSites` | `string[]` — hosts whose warnings are hidden for the session, ≤ 500 |
 | `fingerprintSessionKey` | 64 hex characters (session HMAC key) |
 | `egressReports` | `{ [tabId]: { documentId, sourceHost, updated, items: [...] } }`, ≤ 100 records per tab, ≤ 512,000 JSON characters, TTL 30 min |
 | `documentState` | `{ cosmetic: [[ "tabId:frameId", { css, documentId } ]], current: [[tabId, documentId]], frames: [[ "tabId:frameId", documentId ]] }`, ≤ 4000 |
-| `httpOnly` | `string[]` — hosts with broken HTTPS, ≤ 500 |
 
-Statistics (`stats`, `tabStats`) and badge writes are deferred by 1 s and coalesced; `documentState` by 250 ms.
+Statistics are collected only while `statistics` is on (off by default); when it is off, `stats` left from earlier versions is deleted on start. Statistics (`stats`, `tabStats`) and badge writes are deferred by 1 s and coalesced; `documentState` by 250 ms.
 
 ---
 
@@ -382,7 +416,7 @@ Statistics (`stats`, `tabStats`) and badge writes are deferred by 1 s and coales
 
 ### 7.1. Dynamic session rules (`buildRules`)
 
-`buildRules(settings, pausedTabIds, localTabIds, httpOnlyHosts)` → `{ rules, categories }`. With `settings.enabled = false` the set is empty. Ids are assigned sequentially from 1 in table order; `categories[id]` is the statistics category. Rules replace the previous set entirely (`updateSessionRules`) when the serialization changes.
+`buildRules(settings, pausedTabIds, localTabIds)` → `{ rules, categories }`. With `settings.enabled = false` the set is empty. Ids are assigned sequentially from 1 in table order; `categories[id]` is the statistics category. Rules replace the previous set entirely (`updateSessionRules`) when the serialization changes.
 
 | Condition | Action | Priority | Rule condition |
 |---|---|---|---|
@@ -392,13 +426,26 @@ Statistics (`stats`, `tabStats`) and badge writes are deferred by 1 s and coales
 | `egress.enabled && egress.blocked` | `block` | 10 | `egress.blocked`, all types except `main_frame` |
 | `ads.enabled && ads.telemetry` | `block` | 10 | `TRACKER_DOMAINS`, `script`, `xmlhttprequest`, `ping` |
 | `privacy.enabled` | `block` | 10 | `TRACKER_DOMAINS ∪ privacy.domains`, narrow/broad type set |
+| `enhanced.enabled && enhanced.trackers` | `block` | 10 | Per active set: `trackers`, plus one rule per `trackerPaths` entry (`urlFilter`, case-sensitive); all types except `main_frame` |
 | `network.enabled` + `loopback`/`private`/`ipv6` | `block` | 10 | One rule per `BSNet.patterns.*` fragment, `regexFilter: ^((https?\|wss?)://)([^/@]*@)?<host>(:[0-9]+)?/`, `excludedTabIds: localTabIds` |
 | `privacy.enabled && privacy.cleanUrls` | `redirect` (`queryTransform.removeParams: CLEAN_PARAMS`) | 30 | Groups of 6 parameters: `^[^?#]*[?]([^#]*&)?(p1\|…\|p6)(=\|&\|#\|$)`, `isUrlFilterCaseSensitive: true`, `main_frame`, `sub_frame`, `excludedRequestDomains: excluded` |
-| `threat.httpsUpgrade` | `upgradeScheme` | 30 | `^http://`, `main_frame`, `excludedRequestDomains: excluded ∪ httpOnly` |
+| `threat.httpsUpgrade` | `upgradeScheme` | 30 | `^http://`, `main_frame`, `excludedRequestDomains: excluded ∪ threat.exceptions` |
 | `threat.httpsUpgrade` | `allow` | 40 | `^http://` + local `BSNet.patterns` fragments and dotless names, `main_frame` |
-| Header changes exist | `modifyHeaders` | 20 | All types, `excludedRequestDomains: excluded` |
+| `privacy.enabled && privacy.fingerprinters` | `block` | 10 | `FINGERPRINTER_DOMAINS`; and one rule per `FINGERPRINTER_PATHS` entry: `requestDomains: FINGERPRINTER_CDNS`, `urlFilter: <path>`, case-sensitive; all types except `main_frame` |
+| `privacy.enabled && privacy.unwrapLinks` | `block` | 30 | One case-sensitive rule per `BSUnwrap.filters` entry, `main_frame`, `excludedRequestDomains: excluded` |
+| Header changes exist | `modifyHeaders` (dynamic rule) | 50 | All types, `excludedRequestDomains: excluded` |
 
-`block`/`modifyHeaders` rules also carry `excludedInitiatorDomains: excluded` (when not empty).
+`block`/`modifyHeaders` rules also carry `excludedInitiatorDomains: excluded ∪ <owning module>.exceptions` (when not empty); header and redirect rules also `excludedRequestDomains` of the same list. With module exceptions the header rule is split into identity (`fingerprint`) and privacy headers.
+
+| Condition | Action | Priority | Condition |
+|---|---|---|---|
+| A site is in the exceptions of every module whose bundled list is on | `allow` | 4 | `initiatorDomains`, all types except `main_frame` |
+
+### 7.3. Headers and early settings (dynamic rules)
+
+`modifyHeaders` rules are dynamic, so they survive a browser restart. While any tab is paused they move to session rules with `excludedTabIds` (dynamic rules cannot name tabs, and an `allow` rule does not stop a response-header rule). Priority 50 is above the allow rules 4 and 40 and below pause and exclusions at 1000. With exceptions, a top-level navigation is matched by its destination only.
+
+`buildEarlyRules(settings)` appends a `Server-Timing: bs-early` entry to `main_frame`/`sub_frame` responses with the settings the page needs (no domain lists, no session seed). `page.js` reads it synchronously at `document_start` and applies it before the first page script; the authenticated configuration then replaces it. Excepted sites get their own variants. A response-header condition (Chrome 128+) tells whether a CSP header is present: only without one do early settings allow the Worker wrapper.
 
 Modified headers:
 
@@ -410,6 +457,7 @@ Modified headers:
 | `fingerprint.enabled && groups.languages` | `accept-language` | `set: lang1,lang2;q=0.9,…` (q not below 0.1) |
 | `privacy.referer` | `referer` | `remove` |
 | `privacy.enabled && privacy.gpc` | `sec-gpc` | `set: 1` |
+| `privacy.enabled && privacy.stripIds` | `x-client-data` | `remove` |
 
 Regular expressions are split into fragments so each stays under Chrome's 2 KB compiled-regex limit.
 
@@ -422,16 +470,11 @@ Regular expressions are split into fragments so each stays under Chrome's 2 KB c
 
 `enabledRulesets(settings)` returns the id list; the background synchronizes it through `declarativeNetRequest.getEnabledRulesets`/`updateEnabledRulesets`. Inside rulesets: blocks have priority 1 (`$important` — 3), exceptions (`allow`, `allowAllRequests`) priority 2, exception ids ≥ 900000. Session pause and exclusion rules (priority 1000) override static rulesets. Generation — section 13.2.
 
-### 7.3. HTTPS upgrade and fallback
+### 7.3. HTTPS
 
-1. The `upgradeScheme` rule turns a main document `http://host/…` into `https://host/…`.
-2. `webRequest.onBeforeRedirect` (`main_frame`): if `redirectUrl === 'https://' + url.slice(7)`, `upgrades[tabId] = { host, url, updated }`.
-3. `webNavigation.onErrorOccurred` (`frameId = 0`) falls back when
-   - the tab has a record not older than 60 s and the failed address is `https://` on the same host;
-   - the host is not yet in `httpOnly` (one fallback per host — prevents a loop when the site itself redirects to broken HTTPS);
-   - the error is not `ERR_ABORTED`, `ERR_BLOCKED_BY_*`, `ERR_NAME_NOT_RESOLVED`, `ERR_NAME_RESOLUTION_FAILED`, `ERR_INTERNET_DISCONNECTED`, `ERR_NETWORK_CHANGED`, `ERR_ADDRESS_UNREACHABLE`, `ERR_PROXY_*`;
-   - `settings.enabled && threat.httpsUpgrade`.
-4. Actions: the host is added to `httpOnly` (session), rules are rebuilt, statistics `network.upgrade.fallback`, then `tabs.update(tabId, { url: original http address })` — only if the tab still shows the failed address (`tab.pendingUrl`/`tab.url` equals the failed or original address, or `chrome-error://`).
+HTTPS errors remain on the browser error page. The Extension never automatically retries over HTTP or creates an exception after a failure. To use HTTP, explicitly disable HTTPS upgrade or add the host to the threat module exceptions, then navigate again. Browser security restrictions still apply.
+
+Local addresses and dotless names are exempt.
 
 ---
 
@@ -443,7 +486,7 @@ All requests use `chrome.runtime.sendMessage({ type, ... })`. Response: `{ ok: t
 
 | `type` | Request fields | Checks | Result / side effects |
 |---|---|---|---|
-| `page` | — | | `{ settings, active, host, workerPolicy, reasons, selectors, top, sessionSeed, warning, egressAlert }`. `active` = `enabled && !paused && !excluded(tab host)`. `reasons` — for `frameId = 0` only. `workerPolicy` — `{known, allowed}` for the sender document (by `documentId` or URL HMAC), else `{known:false, allowed:false}` |
+| `page` | — | | `{ settings, active, host, workerPolicy, reasons, selectors, top, sessionSeed, warning, egressAlert }`. `active` = `enabled && !paused && !excluded(tab host)`. `settings` has `enabled: false` for modules whose `exceptions` match the tab host. `reasons` — for `frameId = 0` only. `workerPolicy` — `{known, allowed}` for the sender document (by `documentId` or URL HMAC), else `{known:false, allowed:false}` |
 | `stats` | `counts: {[category]: int}`, `breakdown: {[category]: {[op]: int}}`, `host` | `host` is accepted only if it equals the tab host or one of the 4 last hosts recorded by `onCommitted`; otherwise the tab host is used. Categories from `CATEGORIES`, 1…10000; operation keys `^[a-zA-Z0-9_.-]{1,64}$`, excluding `__proto__/constructor/prototype` | `{}`; in-memory update, persisted later |
 | `egress` | `entries: Record[]` (≤ 50 used) | Requires `sender.tab`, enabled `enabled` and `egress`, tab neither paused nor excluded, sender host equals tab host, frame `documentId` matches | `{}`; stored in `egressReports`; sensitive submission to another host with `egress.warnings` → `refresh` to the tab |
 | `cosmetics` | `selectors: string[]` | Only selectors from `AD_SELECTORS ∪ ads.selectors`, without `{` `}`; module active for the tab | `{}`; `scripting.insertCSS` (`origin: 'USER'`) into `documentIds: [sender.documentId]` or `frameIds`; the document's previous stylesheet is removed with `removeCSS` |
@@ -454,7 +497,7 @@ All requests use `chrome.runtime.sendMessage({ type, ... })`. Response: `{ ok: t
 
 | `type` | Request fields | Result |
 |---|---|---|
-| `state` | `tabId?: int` | `{ settings, stats, privacyState, networkCounters, egress, error, tab }`; `tab` = `{ id, url, host, paused, excluded, counts, egress } \| null`; `networkCounters` — presence of `declarativeNetRequestFeedback` |
+| `state` | `tabId?: int` | `{ settings, stats, privacyState, networkCounters, egress, error, tab }`; `tab` = `{ id, url, host, paused, excluded, modulesOff, counts, egress } \| null`; `networkCounters` — presence of `declarativeNetRequestFeedback` |
 | `patch` | `path: string`, `value` | `{ settings }`. Fingerprint activation changes only for `path === 'fingerprint.enabled'` or `path === 'fingerprint'` with a value containing `enabled` |
 | `merge` | `patch: object` | `{ settings }`. Fingerprint activation changes only if `patch.fingerprint.enabled` is present |
 | `reset` | `module: string` (object key of `DEFAULTS`) | `{ settings }`; resetting `fingerprint` also resets activation |
@@ -480,15 +523,16 @@ All requests use `chrome.runtime.sendMessage({ type, ... })`. Response: `{ ok: t
 | `tabs.onRemoved` | Drops all per-tab state, rebuilds rules |
 | `tabs.onActivated` | Badge |
 | `webNavigation.onCommitted` | Frame `documentId`; for `frameId = 0`: per-tab host history (4), redirect chain, `tabStats` reset, `refresh` |
-| `webNavigation.onErrorOccurred` | HTTPS fallback (7.3) |
-| `webRequest.onBeforeRedirect` (`main_frame`) | Redirect chain (`count`, `crossHost`, 30 s window); HTTPS upgrade tracking |
+| `webNavigation.onErrorOccurred` | For `ERR_BLOCKED_BY_CLIENT` on a redirect page, the same handling as `onBeforeNavigate` |
+| `webNavigation.onBeforeNavigate` (`frameId = 0`) | Link-redirect pages (`privacy.unwrapLinks`): if the address matches a `BSUnwrap.filters` entry, the tab is not paused, the redirect host is not excluded and the switch is on, `tabs.update(tabId, { url: BSUnwrap.target(url) })` (once per tab and address within 5 s) |
+| `webRequest.onBeforeRedirect` (`main_frame`) | Redirect chain (`count`, `crossHost`, 30 s window) |
 | `webRequest.onHeadersReceived` (`main_frame`, `sub_frame`, 2xx) | `workerPolicy(headers, url)` → `workerPolicies`; `refresh` to the frame |
 | `declarativeNetRequest.onRuleMatchedDebug` (with `declarativeNetRequestFeedback` only) | Statistics: session rules by `categories[ruleId]` and action type (`request.blocked`, `request.headers`, `request.cleaned`, `request.upgraded`); static rules — `list.<rulesetId>`, exceptions (id ≥ 900000) are not counted |
 
 ### 8.5. Initialization (`ready`)
 
 1. `storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' })` (errors ignored).
-2. Read `local` and `session`, list tabs; restore `documentState`, `httpOnly`.
+2. Read `local` and `session`, list tabs; restore `documentState`.
 3. `loadSettings`, bound statistics, drop state of closed tabs.
 4. Import the session HMAC key (from `session` or a new random one).
 5. Convert legacy `workerPolicies`, apply DNR rules and `chrome.privacy`.
@@ -558,7 +602,7 @@ Notation: `→` return value; `!` throws.
 | `loadSettings(raw)` → settings | See 5.2; never throws |
 | `localKind(host)` → `'loopback' \| 'private' \| 'ipv6' \| null` | `BSNet.localKind` |
 | `enabledRulesets(settings)` → `string[]` | Static rulesets to enable |
-| `buildRules(settings, paused?, localTabs?, httpOnly?)` → `{ rules, categories }` | See 7.1 |
+| `buildRules(settings, paused?, localTabs?)` → `{ rules, categories }` | See 7.1 |
 | `threatReasons(url, threatSettings, redirected?)` → `string[]` | See 4.7; `!` invalid URL |
 
 ### 10.2. `src/net-kind.js` → `globalThis.BSNet`
@@ -690,6 +734,14 @@ Network and submission hooks: `fetch`, `XMLHttpRequest.prototype.open/send`, `Na
 
 ---
 
+### 10.13. `src/unwrap.js` → `globalThis.BSUnwrap`
+
+| Member | Description |
+|---|---|
+| `target(url)` → string \| null | Destination of a known redirect page (follows up to three nested redirects); `null` if the address is not a redirect page or carries no absolute `http(s)` destination |
+| `filters` | Case-sensitive DNR regex filters, one per redirect service, matching only addresses that carry an absolute `http(s)` destination |
+| `hosts` | Names of the supported services |
+
 ## 11. Workers
 
 ### 11.1. Start-up (`src/worker-launcher.js`, `BSWorkerLauncher(readConfig, requestShared, report)`)
@@ -791,7 +843,7 @@ Exports:
 | File | Coverage |
 |---|---|
 | `tests/core.test.mjs` | Settings, migration, DNR rules, local addresses, threat heuristics, new features |
-| `tests/background.test.mjs` | Background with mocked `chrome.*`: queue, sender rights, pause, statistics, policies, rulesets, HTTPS fallback |
+| `tests/background.test.mjs` | Background with mocked `chrome.*`: queue, sender rights, pause, statistics, policies, rulesets, HTTPS failure safety |
 | `tests/browser-identity.test.mjs` | Browser profiles and migration |
 | `tests/channel.test.mjs` | HMAC (RFC 4231), tamper and replay protection |
 | `tests/audit.test.mjs` | Canvas noise, `mask`, time zone, outgoing-data report |
@@ -804,17 +856,22 @@ Exports:
 
 ## 14. Limitations
 
-- Configuration is delivered asynchronously: the earliest page script calls before it arrives run natively.
+- Early settings (section 7.3) do not reach documents served by a site's own Service Worker, or documents without a network response (`about:blank`, `srcdoc`, `blob:`, `data:`) unless protected through the parent page: the earliest calls there run natively. Reload pages that were already open when protection was switched on or changed.
+- In a third-party frame nested inside another frame on an excepted site, early settings may apply until the configuration arrives and turns them off.
+- In "session" mode, a page that reads Canvas/WebGL before the configuration arrives gets a per-page value instead of a per-session one.
+- On pages with a CSP header (and in Chrome before 128) a Worker created before the full configuration arrives is not spoofed; the popup lists it as "created before settings arrived on a page with CSP".
+- Early settings travel in a `Server-Timing` header; the entry is hidden from the Performance API, but a purpose-built script may still obtain it.
 - MAIN-world spoofing is observable: changed property descriptors, timing, mismatch with CSS layout (`clientWidth`, `@media` in stylesheets and `ResizeObserver` report the real window). The extension does not guarantee passing anti-bot checks and does not hide automation.
 - Canvas noise differs between reads; this is detectable by reading twice; averaging many reads weakens the noise.
 - Font restriction changes the font family of measured elements, including the site's web fonts if they are not in the allowed list.
-- Workers: ServiceWorkers, nested workers, workers created before protection was enabled and workers under an incompatible CSP are not spoofed.
+- Workers: a site's Service Worker, workers created before protection was enabled, workers under an incompatible CSP, cross-origin workers and a SharedWorker whose tabs need different values (for example "per page" mode) are not spoofed. Except for the first case, the popup lists them as "Not protected on this page". Nested same-origin Workers are protected.
 - Storage restrictions do not delete data or close already open IndexedDB connections. References to native functions captured earlier bypass interception.
-- Local network: DNS names resolving to local addresses (DNS rebinding) are not detected by the rules.
+- Local network: the extension learns that a host name points to a local address only from the answer (`webRequest.onResponseStarted`, `ip`). The first request gets through; the name is then blocked until the session ends (`network.names`). Before that, the browser itself stops such requests (Local Network Access, Chrome 142+) unless the site was allowed to access the local network. Verified with the receiving server's log in Chromium 159.
 - Filter lists: only host filters are converted; EasyList cosmetic and path rules are not used.
-- HTTPS upgrade: the user briefly sees the error page before the fallback; the fallback lasts until the browser session ends.
+- HTTPS errors remain on the browser error page. The Extension never automatically retries over HTTP or creates an exception after a failure. To use HTTP, explicitly disable HTTPS upgrade or add the host to the threat module exceptions, then navigate again. Browser security restrictions still apply.
 - Network counters are available in the development build only (`declarativeNetRequestFeedback`).
 - The outgoing-data report records attempts, not delivery; classification is by field names.
+- Logins and payments: EasyPrivacy blocks most anti-fraud services (ThreatMetrix, iovation, Sift, Forter, Kount, Signifyd, Seon) and the fingerprinting switch blocks FingerprintJS, which some banks and shops use for fraud prevention. Logging in or paying on such sites may fail until the tab is paused or the site is excluded.
 - Threat heuristics analyse the address only, without reputation databases, certificates or content.
 
 ---
@@ -822,6 +879,14 @@ Exports:
 ## 15. Version history
 
 Detailed per-version notes are maintained in Russian in [README-RU.md, section 15](README-RU.md#15-история-версий). Summary of changes after 2.0.0:
+
+- 3.0.1: nested same-origin Workers are protected; the popup lists contexts left unprotected; `network.names` blocks names that turned out local; real TLS tests; `BS_BROWSER` runs the browser tests in an installed Chrome or Yandex Browser.
+- 3.0.1: spoofing and restrictions apply to the first page script (section 7.3); request header rules are dynamic and work right after a browser restart; fixed the real User-Agent being sent when leaving an excepted site and on local HTTP pages with HTTPS upgrade on.
+- 3.0.1: HTTPS failures no longer retry over plaintext HTTP or create automatic host exceptions. Explicit module exceptions remain available.
+
+- 3.0.0: Set 1 extended from live runs on the home pages of 40 large regional sites (no sign-in): the set alone blocked 88% of requests to known trackers, together with Privacy and Ads & popups 99.9%; no fonts, styles or page content were blocked, only some sites' own ad code fails. Per-site module exceptions: every module except WebRTC has its own list of sites where only it is off (for example, allow IndexedDB on one site without losing the rest of the protection); the popup marks such modules. the "Enhanced protection" module (off by default): rule sets with neutral names; blocking of regional counters and ad networks; a warning bar on sites whose services must store user data and hand it to the authorities; own warning and never-warn lists and text; "With VPN" mode (strict WebRTC, no prediction). All warnings now use one bar at the top of the page with "Don't show on this site (session)" and "Close". Protection statistics are off by default; switching them off deletes them (statistics collected by earlier versions are deleted on update; collection can be switched on in the settings). Security policy 1.10.
+
+- 2.1.0: new switchable protections: opening links of redirect pages (Google, Facebook, Messenger, Instagram, VK, YouTube, Steam) directly at their destination; removal of the X-Client-Data header; blocking of fingerprinting services (FingerprintJS hosts and CDN builds of FingerprintJS, ClientJS, ThumbmarkJS); the "Hardware" fingerprint group (WebGPU adapter, keyboard layout, multi-screen details, storage quota, JS memory limit); switching off the browser's advertising features (Topics, Protected Audience, ad measurement); clipboard protection. Security policy 1.8.
 
 - 2.0.1: the outgoing-data report applies the limit of 32 names per transmission to every source and always marks overflowing records as incomplete; WebSocket connection query names are recorded only when the connection opens; security policy 1.6.
 

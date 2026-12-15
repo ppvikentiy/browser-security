@@ -27,7 +27,7 @@
       Object.defineProperty(object, key, { ...descriptor, get:tools.mask(function () { if (enabled.call(this)) { if(descriptor.get && category !== 'device')descriptor.get.call(this);report(category, `worker.${key}`); return replacement.call(this); } return descriptor.get ? descriptor.get.call(this) : descriptor.value; },descriptor.get || undefined,`get ${key}`) });
     }
     tools.navigatorIdentity(g, fp, values, (category, operation) => report(category, `worker.${operation}`), method, getter);
-    tools.coverage(g,fp,values,method,getter,report);
+    tools.coverage(g,fp,values,method,getter,report,()=>tools.gpu(config().settings.fingerprint,seed()));
     const updateFonts = tools.fontPolicy(g, () => fp('fonts'), values, (category, operation) => report(category, `worker.${operation}`), method);
     for (const ctor of [g.WebGLRenderingContext, g.WebGL2RenderingContext]) method(ctor?.prototype, 'getParameter', function (native, args) {
       if (fp('webgl') && [37445, 37446].includes(args[0])) { report('fingerprint', 'worker.webgl'); return tools.gpu(config().settings.fingerprint, seed())[args[0] === 37445 ? 0 : 1]; }
@@ -50,8 +50,8 @@
       const descriptor = Object.getOwnPropertyDescriptor(locationProto, key); if (descriptor?.configurable) Object.defineProperty(locationProto, key, { ...descriptor, get:tools.mask(() => location[key],descriptor.get) });
     }
     method(locationProto, 'toString', () => originalURL);
-    // Nested workers keep valid relative URL semantics. Their own protection is
-    // intentionally not claimed, since they are outside this owner-port scope.
+    // Nested workers keep valid relative URL semantics; the bootstrap wraps this
+    // constructor again to protect same-origin children (worker-launcher.js).
     tools.wrapConstructor(g, 'Worker', (target, args, next) => { args[0] = resolve(args[0]); return Reflect.construct(target, args, next); });
     const syncGPC = tools.globalPrivacyControl(g, () => active('privacy') && config().settings.privacy?.gpc);
     syncGPC();

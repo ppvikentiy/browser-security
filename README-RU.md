@@ -2,7 +2,7 @@
 
 Расширение Chrome/Edge (Manifest V3, Chromium ≥ 120) для защиты приватности: подавление сигналов фокуса, подмена цифрового отпечатка, ограничение доступа к локальной сети и устройствам, фильтрация рекламы и трекеров, очистка ссылок, HTTPS-апгрейд, Global Privacy Control, отчёт об исходящих данных, предупреждения о подозрительных адресах.
 
-- Версия: 2.0.1
+- Версия: 3.0.1
 - Создатель: Vikentii Pachovskii
 - Репозиторий: https://github.com/ppvikentiy/browser-security
 - Лицензия: GNU GPL v3 ([LICENSE](LICENSE)); сторонние компоненты — [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)
@@ -71,7 +71,7 @@ npm run ci
 |---|---|---|
 | Service worker | `src/background.mjs` (ES-модуль) | Фон расширения |
 | Контент-скрипты MAIN world | `channel-main.js`, `browser-identity.js`, `fingerprint-tools.js`, `worker-runtime.js`, `worker-launcher.js`, `egress.js`, `net-kind.js`, `page.js` | `document_start`, `all_frames`, `match_origin_as_fallback`, мир страницы |
-| Контент-скрипты isolated world | `channel.js`, `i18n.js`, `content.js` | `document_start`, `all_frames`, `match_origin_as_fallback` |
+| Контент-скрипты isolated world | `channel.js`, `i18n.js`, `unwrap.js`, `content.js` | `document_start`, `all_frames`, `match_origin_as_fallback` |
 | Всплывающее окно | `ui/popup.html` → `ui/popup.mjs` | Страница расширения |
 | Настройки (включая раздел «О нас») | `ui/options.html` → `ui/options.mjs` | Страница расширения |
 | Просмотр документов | `ui/document.html?file=<имя>` → `ui/document.mjs` | Страница расширения; показывает входящие в пакет `LICENSE`, `SECURITY.md`, `THIRD-PARTY-NOTICES.md`, `README*.md` как текст (закрытый список) |
@@ -84,13 +84,13 @@ npm run ci
 | Разрешение | Использование |
 |---|---|
 | `storage` | `chrome.storage.local` (настройки, статистика), `chrome.storage.session` (состояние сеанса) |
-| `tabs` | URL вкладки для определения сайта, паузы, исключений; `tabs.sendMessage`, `tabs.update` (откат HTTPS) |
+| `tabs` | URL вкладки для определения сайта, паузы, исключений; `tabs.sendMessage`, `tabs.update` (раскрытие ссылок) |
 | `scripting` | `scripting.insertCSS`/`removeCSS` для косметической фильтрации |
 | `declarativeNetRequest` | Динамические сессионные правила и статические наборы |
 | `declarativeNetRequestFeedback` | Только dev-сборка: `onRuleMatchedDebug` для счётчиков сетевых срабатываний |
 | `privacy` | `webRTCIPHandlingPolicy`, `hyperlinkAuditingEnabled`, `networkPredictionEnabled` |
-| `webNavigation` | `onCommitted` (идентификаторы документов, история хостов вкладки), `onErrorOccurred` (откат HTTPS) |
-| `webRequest` | `onBeforeRedirect` (цепочки редиректов, учёт HTTPS-апгрейдов), `onHeadersReceived` (CSP для запуска воркеров) |
+| `webNavigation` | `onCommitted` (идентификаторы документов, история хостов вкладки), `onErrorOccurred` (раскрытие ссылок) |
+| `webRequest` | `onBeforeRedirect` (цепочки редиректов), `onHeadersReceived` (CSP для запуска воркеров) |
 | `clipboardWrite` | Помощник копирования |
 | `host_permissions: http://*/*, https://*/*` | Внедрение контент-скриптов, перенаправления DNR |
 
@@ -140,11 +140,19 @@ npm run ci
 | Локальная сеть | `network` | выкл. | DNR: блокировка запросов публичных страниц к loopback/private/IPv6-ULA/link-local; MAIN: ранний отказ `fetch`/XHR/beacon/WebSocket/EventSource |
 | WebRTC | `webrtc` | выкл. | `chrome.privacy.network.webRTCIPHandlingPolicy` |
 | Реклама и окна | `ads` | выкл. | DNR: встроенный список и EasyList; косметический CSS; блокировка автоматических окон |
-| Приватность | `privacy` | выкл. | DNR: трекеры и EasyPrivacy, очистка ссылок, `Sec-GPC`, удаление `Referer`; `chrome.privacy` (hyperlink auditing, prediction) |
+| Приватность | `privacy` | выкл. | DNR: трекеры и EasyPrivacy, очистка ссылок, блокировка страниц-редиректоров, сервисов определения отпечатка, `Sec-GPC`, удаление `Referer` и `X-Client-Data`; `chrome.privacy` (hyperlink auditing, prediction) |
 | Исходящие данные | `egress` | выкл. | MAIN: метаданные отправок; DNR: блокировка выбранных хостов |
 | Устройства и данные | `device` | выкл. | MAIN + воркеры: storage, IndexedDB, Cache API, камера/микрофон/экран, геолокация |
 | Подозрительные сайты | `threat` | выкл. | Эвристика адреса → предупреждение; HTTPS-апгрейд (`threat.httpsUpgrade`, независим от `threat.enabled`) |
+| Повышенная защита | `enhanced` | выкл. | Наборы правил с нейтральными названиями: DNR-блокировка счётчиков и рекламных сетей набора; плашка предупреждения на сайтах набора; режим «С VPN» (`chrome.privacy`) |
 | Помощник копирования | `copy` | вкл. | isolated: Ctrl/⌘ + наведение + Alt копирует видимый текст элемента |
+
+Исключения модулей по сайтам: у каждого модуля, кроме WebRTC (политика на весь браузер), есть `<module>.exceptions` — список сайтов (с поддоменами), где выключен только этот модуль; остальная защита работает. В отличие от `excluded`, который выключает на сайте всё:
+
+- Функции на странице: `page` отдаёт настройки, в которых у исключённых модулей `enabled: false` для хоста верхнего уровня вкладки; все фреймы вкладки следуют ему. Сохранённые настройки не меняются.
+- DNR: правила каждого модуля получают `excludedInitiatorDomains` (а правила заголовков и перенаправлений — ещё `excludedRequestDomains`) = `excluded ∪ <module>.exceptions`. Заголовки личности (`User-Agent`, `Sec-CH-UA-*`, `Accept-Language`) следуют `fingerprint`; `Referer`, `Sec-GPC`, `X-Client-Data` — `privacy`; пока списки совпадают, они в одном правиле.
+- Встроенные списки (EasyList → `ads`, EasyPrivacy → `privacy`) нельзя ограничить по инициатору: сессионное правило `allow` (приоритет 4 — выше правил списков 1–3, ниже любых сессионных) с `initiatorDomains` снимает их для сайта, только если сайт в исключениях всех модулей, чьи списки включены.
+- Окно расширения помечает модули, выключенные для активного сайта («выкл. на этом сайте»).
 
 ### 4.1. Фокус и видимость
 
@@ -179,6 +187,7 @@ npm run ci
 | `connection` | `NetworkInformation.prototype.effectiveType/rtt/downlink/saveData` |
 | `audio` | `OfflineAudioContext.prototype.startRendering`, `AnalyserNode.prototype.getFloatFrequencyData/getFloatTimeDomainData` (шум ±5·10⁻⁸) |
 | `voices` | `SpeechSynthesis.prototype.getVoices()` → `[]` |
+| `hardware` | WebGPU `GPUAdapterInfo` (производитель согласован с профилем WebGL, остальные поля пустые), `Keyboard.getLayoutMap()` (отказ), `screen.isExtended` (`false`) и `getScreenDetails()` (отказ), `StorageManager.estimate().quota` (фиксированно 153 636 308 582 байта, как у Chrome на диске 256 ГБ), `performance.memory.jsHeapSizeLimit` (повышается до значения 64-битного ПК 4 294 705 152, если меньше) |
 
 Режим (`fingerprint.mode`) определяет seed для выбора GPU и параметров:
 
@@ -206,7 +215,7 @@ GPU (`webgl`): при `preset: 'custom'` — `values.vendor/renderer`; инач�
 | `'ipv6'` | `fc00::/7`, `fe80::/10`, IPv4-mapped (`::ffff:a.b.c.d`, `::ffff:xxxx:yyyy`) локальных IPv4 |
 | `null` | прочее |
 
-Правила DNR блокируют запросы с публичных страниц (вкладки с локальным адресом исключены через `excludedTabIds`). `network.embedded = false` ограничивает блокировку типами `xmlhttprequest`, `websocket`, `webtransport`, `ping`. Переход на локальный адрес в адресной строке не блокируется.
+Правила DNR блокируют запросы с публичных страниц (вкладки с локальным адресом исключены через `excludedTabIds`). `network.names`: если публичной странице (её документ получен с нелокального IP) ответило имя хоста с локального IP, имя добавляется в сессионный список (≤ 200) и блокируется для последующих запросов; страницы на самом этом имени не затрагиваются. `network.embedded = false` ограничивает блокировку типами `xmlhttprequest`, `websocket`, `webtransport`, `ping`. Переход на локальный адрес в адресной строке не блокируется.
 
 ### 4.4. Реклама и окна
 
@@ -221,8 +230,12 @@ GPU (`webgl`): при `preset: 'custom'` — `values.vendor/renderer`; инач�
 - Списки: статический набор `easyprivacy` (`privacy.lists`).
 - Очистка ссылок (`privacy.cleanUrls`): удаление 33 параметров `CLEAN_PARAMS` из адресов `main_frame` и `sub_frame`.
 - GPC (`privacy.gpc`): заголовок `Sec-GPC: 1`; `Navigator.prototype.globalPrivacyControl` (или `WorkerNavigator`) → `true`; свойство существует только при включённой функции.
+- Страницы-редиректоры (`privacy.unwrapLinks`): ссылки вида `google.com/url?q=…`, `l.facebook.com/l.php?u=…`, `l.messenger.com/l.php?u=…`, `l.instagram.com/?u=…`, `vk.com/away.php?to=…`, `youtube.com/redirect?q=…`, `steamcommunity.com/linkfilter/?url=…` открывают адрес назначения напрямую. Isolated-скрипт подменяет такую ссылку при клике (левая, средняя кнопка, контекстное меню); страховка — чувствительное к регистру правило DNR блокирует основной запрос к редиректору, а service worker открывает адрес назначения (`webNavigation.onBeforeNavigate`, `tabs.update`). Вложенные редиректы раскрываются до трёх уровней; принимаются только адреса `http`/`https`. Короткие ссылки (`t.co/…`) раскрыть нельзя.
+- Скрытый идентификатор (`privacy.stripIds`): удаляется заголовок `X-Client-Data`, который Google Chrome добавляет к запросам на сервисы Google. ETag-трекинг не устраняется: HTTP-кэш Chrome добавляет `If-None-Match` ниже уровня, на котором расширения могут менять заголовки.
+- Сервисы определения отпечатка (`privacy.fingerprinters`): блокируются запросы к `FINGERPRINTER_DOMAINS` (хосты FingerprintJS) и к сборкам FingerprintJS, ClientJS и ThumbmarkJS на jsDelivr, unpkg и cdnjs (`FINGERPRINTER_PATHS`, правила по подстроке). Отдельные антифрод-сервисы в этот список не добавлены. Но включённый в пакет список EasyPrivacy (`privacy.lists`) блокирует большинство из них как сторонние (ThreatMetrix, iovation, Sift, Forter, Kount, Signifyd, Seon), а некоторые банки и магазины используют для защиты от мошенничества сам FingerprintJS; на таких сайтах вход или оплата могут не пройти. Восстанавливают работу пауза вкладки, исключение сайта или отключение списка.
 - Referer (`privacy.referer`): удаление заголовка правилом DNR.
 - Глобальные политики браузера: `privacy.hyperlinkAuditing` → `websites.hyperlinkAuditingEnabled = false`, `privacy.prediction` → `network.networkPredictionEnabled = false`.
+- Рекламные функции браузера (`privacy.adApis`, на весь браузер): `websites.topicsEnabled`, `websites.fledgeEnabled` и `websites.adMeasurementEnabled` устанавливаются в `false`, если браузер их поддерживает; иначе страница настроек показывает управление как недоступное.
 
 ### 4.6. Устройства и данные
 
@@ -233,6 +246,7 @@ GPU (`webgl`): при `preset: 'custom'` — `values.vendor/renderer`; инач�
 | `cache` | `CacheStorage`/`Cache` методы → `Promise.reject(NotAllowedError)` |
 | `media` | `getUserMedia`/`getDisplayMedia` → `NotAllowedError`; `enumerateDevices` оставляет только `audiooutput`; `Permissions.query` для camera/microphone → `'denied'` |
 | `geolocation` | `getCurrentPosition`/`watchPosition` вызывают error-callback с `PERMISSION_DENIED`; `Permissions.query` → `'denied'` |
+| `clipboard` | `Clipboard.read/readText/write/writeText` отклоняются с `NotAllowedError`, если у страницы нет текущего действия пользователя (`navigator.userActivation.isActive`); доверенные события `copy`/`cut` нередактируемого содержимого останавливаются на `window` в фазе захвата, поэтому обработчики страницы не могут подменить копируемый текст (браузер по-прежнему копирует выделение). Поля ввода, текстовые области и `contenteditable` не затрагиваются |
 | `lockdown` | Присваивания перехваченным методам игнорируются (возвращается обёртка) |
 
 ### 4.7. Подозрительные сайты
@@ -241,7 +255,19 @@ GPU (`webgl`): при `preset: 'custom'` — `values.vendor/renderer`; инач�
 
 HTTPS-апгрейд (`threat.httpsUpgrade`): см. раздел 7.3.
 
-### 4.8. Помощник копирования
+### 4.8. Повышенная защита
+
+Наборы правил (`RULE_SETS` в `src/core.mjs`) имеют нейтральные названия (`set1`, в интерфейсе «Набор 1»), чтобы настройки не выдавали страну при осмотре устройства. Пресеты для других регионов добавляются как новые наборы.
+
+- `enhanced.trackers`: блокирует счётчики и рекламные сети набора для всех типов ресурсов, кроме страниц верхнего уровня (приоритет 10, категория статистики `ads`, метка `request.ruleset`). Набор 1: `mc.yandex.ru`, `mc.yandex.com`, `an.yandex.ru`, `adfox.ru`, `top-fwz1.mail.ru`, `ad.mail.ru`, `counter.rambler.ru`, `counter.yadro.ru`, `rutarget.ru`, `adriver.ru`, `betweendigital.com`, `tns-counter.ru`, `mc.webvisor.org`, `mc.webvisor.com`, `yabs.yandex.ru`, `bs.yandex.ru`, `sync.rambler.ru`, `kraken.rambler.ru`, `ssp.rambler.ru`, `xray.mail.ru`, `r3.mail.ru`, `stat.radar.imgsmail.ru`, `stats.vk-portal.net`, `apptracer.ru`, `buzzoola.com`, `digitaltarget.ru`, `otm-r.com`, `ssp-rtb.sape.ru`, `cdn-rtb.sape.ru`, `acint.net`, `a.mts.ru`, `bumlam.com`, `upravel.com`, `programmatica.com`, `adhigh.net`, `hybrid.ai`, `skcrtxr.com`, `adx.com.ru`, `targetads.io`, `smi2.ru`, `24smi.net`, `gnezdo.ru`, `log.rutube.ru`, `stats.mos.ru`, `cnt.rambler.ru`, `rs.mail.ru`, `smi2.net`, `stat.media`, `mytopf.com`, `dmp.sbermarketing.ru`, `utraff.com`; на `vk.com`/`vk.ru` — только адреса с `/rtrg` (пиксель ретаргетинга, с учётом регистра).
+- `enhanced.warnings`: при открытии сайта набора (и поддоменов) или хоста из `enhanced.warnDomains` вверху страницы появляется плашка: «Не рекомендуем пользоваться этим сайтом. Этот сервис по закону обязан хранить данные пользователей и передавать их властям по запросу.» (или `enhanced.warnText`). Сайты не блокируются. Набор 1: `vk.com`, `vk.ru`, `ok.ru`, `mail.ru`, `yandex.ru`, `ya.ru`, `dzen.ru`, `max.ru`. `enhanced.allowDomains` отключает предупреждение. Во фреймах плашка не показывается.
+- `enhanced.vpn` («С VPN»): на весь браузер включает политику WebRTC `disable_non_proxied_udp` и выключает предзагрузку, независимо от модуля `webrtc` и `privacy.prediction`; при выключении режима политики освобождаются, если их не держат эти настройки. VPN не заменяет, IP-адрес не меняет, DNS не настраивает.
+- Редиректоры Яндекса (`clck.yandex.ru`) и OK в набор не включены: формат их ссылок не удалось проверить.
+- `r.mradx.net` в набор не включён: кроме рекламных материалов с него загружается статика VK и Mail.ru (шрифты), и блокировка ломает эти сайты.
+
+Плашка предупреждения (все предупреждения: повышенная защита, подозрительные сайты, исходящие данные): красная полоса вверху страницы в закрытом shadow root; «Не показывать на этом сайте (сессия)» (`muteSite`) скрывает предупреждения для хоста во всех вкладках до закрытия браузера (`mutedSites`); «Закрыть» (`mute`) — для этой страницы в этой вкладке на сеанс. Приоритет: предупреждение повышенной защиты, затем угроза, затем исходящие данные.
+
+### 4.9. Помощник копирования
 
 Удерживать Ctrl (или ⌘), навести указатель на элемент, нажать Alt — в буфер копируется `value` (поля ввода) или `innerText` элемента. Рамка выделения: `copy.highlight`, `copy.color`, `copy.opacity`.
 
@@ -259,7 +285,9 @@ HTTPS-апгрейд (`threat.httpsUpgrade`): см. раздел 7.3.
 | `language` | string | `'ru'` | `ru`, `en`, `uk` |
 | `theme` | string | `'light'` | `light`, `dark` |
 | `reducedMotion` | boolean | `false` | |
+| `statistics` | boolean | `false` | Сбор статистики срабатываний; при выключении `stats` и `tabStats` удаляются |
 | `excluded` | string[] | `[]` | Домены, нормализация `normalizeDomains` |
+| `<module>.exceptions` | string[] | `[]` | У всех модулей, кроме `webrtc`; домены, нормализация; модуль выключен только на этих сайтах |
 | `focus.enabled` | boolean | `true` | |
 | `focus.events` | string[] | все 8 событий | Подмножество `EVENTS`, без повторов |
 | `focus.strict` | boolean | `false` | |
@@ -268,7 +296,7 @@ HTTPS-апгрейд (`threat.httpsUpgrade`): см. раздел 7.3.
 | `fingerprint.preset` | string | `'desktop'` | `desktop`, `laptop`, `mobile`, `custom` |
 | `fingerprint.browserPreset` | string | `'chrome-windows'` | Ключ `BROWSER_PRESETS` или `custom` |
 | `fingerprint.mode` | string | `'domain'` | `domain`, `session`, `page`, `random` |
-| `fingerprint.groups.*` | boolean | см. 4.2 | `screen, window, dpr, mediaQueries, cpu, memory, battery, webgl, canvas, workers, userAgent` — `true`; `timezone, navigator, languages, fonts, connection, audio, voices` — `false` |
+| `fingerprint.groups.*` | boolean | см. 4.2 | `screen, window, dpr, mediaQueries, cpu, memory, battery, webgl, hardware, canvas, workers, userAgent` — `true`; `timezone, navigator, languages, fonts, connection, audio, voices` — `false` |
 | `fingerprint.values.width/height/availWidth/availHeight/innerWidth/innerHeight/outerWidth/outerHeight` | integer | 1920/1080/1920/1040/1440/900/1440/980 | 1…20000; `availWidth ≤ width`, `availHeight ≤ height` |
 | `fingerprint.values.dpr` | number | 1 | 0.25…8 |
 | `fingerprint.values.cpu` | integer | 16 | 1…128 |
@@ -299,7 +327,7 @@ HTTPS-апгрейд (`threat.httpsUpgrade`): см. раздел 7.3.
 | `fingerprint.values.languages` | string[] | `['en-US','en']` | Непустой, BCP 47 |
 | `fingerprint.values.fonts` | string[] | Arial, Helvetica, Times New Roman, Courier New, Segoe UI | Разрешённые семейства |
 | `network.enabled` | boolean | `false` | |
-| `network.loopback/private/ipv6/embedded` | boolean | `true` | |
+| `network.loopback/private/ipv6/embedded/names` | boolean | `true` | |
 | `webrtc.enabled` | boolean | `false` | |
 | `webrtc.policy` | string | `'default_public_interface_only'` | или `'disable_non_proxied_udp'` |
 | `ads.enabled` | boolean | `false` | |
@@ -310,14 +338,15 @@ HTTPS-апгрейд (`threat.httpsUpgrade`): см. раздел 7.3.
 | `privacy.enabled` | boolean | `false` | |
 | `privacy.broad` | boolean | `false` | |
 | `privacy.lists`, `privacy.cleanUrls` | boolean | `true` | |
+| `privacy.unwrapLinks`, `privacy.stripIds`, `privacy.fingerprinters` | boolean | `true` | |
 | `privacy.gpc` | boolean | `false` | |
 | `privacy.domains` | string[] | `[]` | Домены |
-| `privacy.referer`, `privacy.hyperlinkAuditing`, `privacy.prediction` | boolean | `false` | |
+| `privacy.referer`, `privacy.hyperlinkAuditing`, `privacy.prediction`, `privacy.adApis` | boolean | `false` | `adApis`: на весь браузер |
 | `egress.enabled` | boolean | `false` | |
 | `egress.warnings` | boolean | `true` | |
 | `egress.trusted`, `egress.blocked` | string[] | `[]` | Домены |
 | `device.enabled` | boolean | `false` | |
-| `device.storage/indexedDB/cache/media/geolocation` | boolean | `true` | |
+| `device.storage/indexedDB/cache/media/geolocation/clipboard` | boolean | `true` | |
 | `device.lockdown` | boolean | `false` | |
 | `threat.enabled` | boolean | `false` | Предупреждения |
 | `threat.httpsUpgrade` | boolean | `false` | Независим от `threat.enabled` |
@@ -327,6 +356,11 @@ HTTPS-апгрейд (`threat.httpsUpgrade`): см. раздел 7.3.
 | `copy.enabled`, `copy.highlight` | boolean | `true` | |
 | `copy.color` | string | `'#62a8ff'` | `#RRGGBB` |
 | `copy.opacity` | number | 80 | 0…100 |
+| `enhanced.enabled`, `enhanced.vpn` | boolean | `false` | |
+| `enhanced.trackers`, `enhanced.warnings` | boolean | `true` | |
+| `enhanced.sets` | string[] | `['set1']` | Ключи `RULE_SETS`, без повторов |
+| `enhanced.warnDomains`, `enhanced.allowDomains` | string[] | `[]` | Домены, нормализация |
+| `enhanced.warnText` | string | `''` | ≤ 300 символов, без управляющих символов; пусто — стандартный текст |
 
 Нормализация доменов (`normalizeDomains`): обрезка пробелов, нижний регистр, удаление префикса `*.` и конечной точки, IDN → punycode через `URL`, удаление дубликатов. Ошибка: значение пустое, содержит `*` в другом месте, пробел, `/ : ? # @`. Домен совпадает с самим хостом и всеми поддоменами (`matchesHost`).
 
@@ -369,12 +403,12 @@ HTTPS-апгрейд (`threat.httpsUpgrade`): см. раздел 7.3.
 | `workerPolicies` | `{ "tabId:frameId": { documentId, policy } \| { digest, policy } }`, ≤ 1024; `digest` = HMAC(`document:` + URL без фрагмента) |
 | `sharedWorkers` | `{ [HMAC(original|type)]: { url: blobURL, updated } }`, ≤ 512 |
 | `warningDismissals` | `{ [tabId]: [{ url, muted, hideUntil }] }`, ≤ 50 на вкладку |
+| `mutedSites` | `string[]` — хосты, для которых предупреждения скрыты на сеанс, ≤ 500 |
 | `fingerprintSessionKey` | 64 hex-символа (ключ HMAC сеанса) |
 | `egressReports` | `{ [tabId]: { documentId, sourceHost, updated, items: [...] } }`, ≤ 100 записей на вкладку, ≤ 512 000 символов JSON, TTL 30 мин |
 | `documentState` | `{ cosmetic: [[ "tabId:frameId", { css, documentId } ]], current: [[tabId, documentId]], frames: [[ "tabId:frameId", documentId ]] }`, ≤ 4000 |
-| `httpOnly` | `string[]` — хосты с неработающим HTTPS, ≤ 500 |
 
-Запись статистики (`stats`, `tabStats`) и значка откладывается на 1 с и объединяется; `documentState` — на 250 мс.
+Статистика собирается, только пока включён `statistics` (по умолчанию выключен); если он выключен, `stats` от прежних версий удаляется при запуске. Запись статистики (`stats`, `tabStats`) и значка откладывается на 1 с и объединяется; `documentState` — на 250 мс.
 
 ---
 
@@ -382,7 +416,7 @@ HTTPS-апгрейд (`threat.httpsUpgrade`): см. раздел 7.3.
 
 ### 7.1. Динамические сессионные правила (`buildRules`)
 
-`buildRules(settings, pausedTabIds, localTabIds, httpOnlyHosts)` → `{ rules, categories }`. При `settings.enabled = false` — пустой набор. Идентификаторы назначаются последовательно с 1 в порядке таблицы; `categories[id]` — категория для статистики. Правила заменяют предыдущий набор целиком (`updateSessionRules`), если сериализация изменилась.
+`buildRules(settings, pausedTabIds, localTabIds)` → `{ rules, categories }`. При `settings.enabled = false` — пустой набор. Идентификаторы назначаются последовательно с 1 в порядке таблицы; `categories[id]` — категория для статистики. Правила заменяют предыдущий набор целиком (`updateSessionRules`), если сериализация изменилась.
 
 | Условие | Действие | Приоритет | Условие правила |
 |---|---|---|---|
@@ -392,13 +426,26 @@ HTTPS-апгрейд (`threat.httpsUpgrade`): см. раздел 7.3.
 | `egress.enabled && egress.blocked` | `block` | 10 | `egress.blocked`, все типы кроме `main_frame` |
 | `ads.enabled && ads.telemetry` | `block` | 10 | `TRACKER_DOMAINS`, `script`, `xmlhttprequest`, `ping` |
 | `privacy.enabled` | `block` | 10 | `TRACKER_DOMAINS ∪ privacy.domains`, узкий/широкий набор типов |
+| `enhanced.enabled && enhanced.trackers` | `block` | 10 | Для каждого активного набора: `trackers` и по правилу на запись `trackerPaths` (`urlFilter`, с учётом регистра); все типы, кроме `main_frame` |
 | `network.enabled` + `loopback`/`private`/`ipv6` | `block` | 10 | По одному правилу на фрагмент `BSNet.patterns.*`, `regexFilter: ^((https?\|wss?)://)([^/@]*@)?<host>(:[0-9]+)?/`, `excludedTabIds: localTabIds` |
 | `privacy.enabled && privacy.cleanUrls` | `redirect` (`queryTransform.removeParams: CLEAN_PARAMS`) | 30 | Группы по 6 параметров: `^[^?#]*[?]([^#]*&)?(p1\|…\|p6)(=\|&\|#\|$)`, `isUrlFilterCaseSensitive: true`, `main_frame`, `sub_frame`, `excludedRequestDomains: excluded` |
-| `threat.httpsUpgrade` | `upgradeScheme` | 30 | `^http://`, `main_frame`, `excludedRequestDomains: excluded ∪ httpOnly` |
+| `threat.httpsUpgrade` | `upgradeScheme` | 30 | `^http://`, `main_frame`, `excludedRequestDomains: excluded ∪ threat.exceptions` |
 | `threat.httpsUpgrade` | `allow` | 40 | `^http://` + локальные фрагменты `BSNet.patterns` и имена без точки, `main_frame` |
-| Есть изменения заголовков | `modifyHeaders` | 20 | Все типы, `excludedRequestDomains: excluded` |
+| `privacy.enabled && privacy.fingerprinters` | `block` | 10 | `FINGERPRINTER_DOMAINS`; и по одному правилу на каждый элемент `FINGERPRINTER_PATHS`: `requestDomains: FINGERPRINTER_CDNS`, `urlFilter: <путь>`, с учётом регистра; все типы, кроме `main_frame` |
+| `privacy.enabled && privacy.unwrapLinks` | `block` | 30 | По одному правилу с учётом регистра на каждый элемент `BSUnwrap.filters`, `main_frame`, `excludedRequestDomains: excluded` |
+| Есть изменения заголовков | `modifyHeaders` (динамическое правило) | 50 | Все типы, `excludedRequestDomains: excluded` |
 
-Общие условия правил `block`/`modifyHeaders`: `excludedInitiatorDomains: excluded` (если список не пуст).
+Общие условия правил `block`/`modifyHeaders`: `excludedInitiatorDomains: excluded ∪ <module>.exceptions` модуля-владельца (если список не пуст); правила заголовков и перенаправлений — ещё `excludedRequestDomains` того же списка. При исключениях модулей правило заголовков делится на заголовки личности (`fingerprint`) и приватности.
+
+| Условие | Действие | Приоритет | Условие правила |
+|---|---|---|---|
+| Сайт в исключениях всех модулей, чьи встроенные списки включены | `allow` | 4 | `initiatorDomains`, все типы, кроме `main_frame` |
+
+### 7.3. Заголовки и ранние настройки (динамические правила)
+
+Правила `modifyHeaders` — динамические: они сохраняются между перезапусками браузера. Пока есть приостановленная вкладка, они переносятся в сессионные с `excludedTabIds` (динамические правила не умеют исключать вкладки, а `allow` не отменяет правило заголовков ответа). Приоритет 50 выше разрешающих правил 4 и 40 и ниже паузы и исключений 1000. При исключениях переход на страницу верхнего уровня проверяется только по адресу назначения.
+
+`buildEarlyRules(settings)` добавляет к ответам `main_frame`/`sub_frame` запись `Server-Timing: bs-early` с настройками, нужными странице (без списков доменов и сеансового зерна). `page.js` читает её синхронно на `document_start` и применяет до первого скрипта страницы; аутентифицированная конфигурация затем заменяет эти настройки. Для сайтов-исключений строятся отдельные варианты. Наличие заголовка CSP различается условием по заголовкам ответа (Chrome 128+): только без CSP ранние настройки разрешают обёртку Worker.
 
 Изменяемые заголовки:
 
@@ -410,6 +457,7 @@ HTTPS-апгрейд (`threat.httpsUpgrade`): см. раздел 7.3.
 | `fingerprint.enabled && groups.languages` | `accept-language` | `set: lang1,lang2;q=0.9,…` (q не ниже 0.1) |
 | `privacy.referer` | `referer` | `remove` |
 | `privacy.enabled && privacy.gpc` | `sec-gpc` | `set: 1` |
+| `privacy.enabled && privacy.stripIds` | `x-client-data` | `remove` |
 
 Регулярные выражения разбиты на фрагменты, чтобы каждое укладывалось в лимит Chrome 2 КБ после компиляции.
 
@@ -422,16 +470,11 @@ HTTPS-апгрейд (`threat.httpsUpgrade`): см. раздел 7.3.
 
 Функция `enabledRulesets(settings)` возвращает список ID; фон синхронизирует его через `declarativeNetRequest.getEnabledRulesets`/`updateEnabledRulesets`. Внутри наборов: блокировки — приоритет 1 (`$important` — 3), исключения (`allow`, `allowAllRequests`) — приоритет 2, ID исключений ≥ 900000. Сессионные правила паузы и исключений (приоритет 1000) перекрывают статические наборы. Генерация — раздел 13.2.
 
-### 7.3. HTTPS-апгрейд и откат
+### 7.3. HTTPS
 
-1. Правило `upgradeScheme` переводит основной документ `http://host/…` на `https://host/…`.
-2. `webRequest.onBeforeRedirect` (`main_frame`): если `redirectUrl === 'https://' + url.slice(7)`, в `upgrades[tabId]` записывается `{ host, url, updated }`.
-3. `webNavigation.onErrorOccurred` (`frameId = 0`): откат выполняется, если
-   - для вкладки есть запись не старше 60 с, адрес ошибки `https://` того же хоста;
-   - хост ещё не в `httpOnly` (один откат на хост — защита от цикла, если сайт сам перенаправляет на сломанный HTTPS);
-   - ошибка не `ERR_ABORTED`, `ERR_BLOCKED_BY_*`, `ERR_NAME_NOT_RESOLVED`, `ERR_NAME_RESOLUTION_FAILED`, `ERR_INTERNET_DISCONNECTED`, `ERR_NETWORK_CHANGED`, `ERR_ADDRESS_UNREACHABLE`, `ERR_PROXY_*`;
-   - `settings.enabled && threat.httpsUpgrade`.
-4. Действия: хост добавляется в `httpOnly` (session), правила пересобираются, статистика `network.upgrade.fallback`, затем `tabs.update(tabId, { url: исходный http-адрес })` — только если вкладка всё ещё показывает адрес с ошибкой (`tab.pendingUrl`/`tab.url` равен ошибочному или исходному адресу либо `chrome-error://`).
+При ошибке HTTPS сохраняется страница ошибки браузера. Расширение не повторяет запрос по HTTP и не создаёт исключения автоматически. Для HTTP явно отключите повышение до HTTPS или добавьте хост в исключения модуля угроз, затем повторите переход. Ограничения безопасности браузера сохраняются.
+
+Локальные адреса и имена без точки исключены.
 
 ---
 
@@ -443,7 +486,7 @@ HTTPS-апгрейд (`threat.httpsUpgrade`): см. раздел 7.3.
 
 | `type` | Поля запроса | Проверки | Результат / побочные эффекты |
 |---|---|---|---|
-| `page` | — | | `{ settings, active, host, workerPolicy, reasons, selectors, top, sessionSeed, warning, egressAlert }`. `active` = `enabled && !paused && !excluded(host вкладки)`. `reasons` — только для `frameId = 0`. `workerPolicy` — `{known, allowed}` для документа отправителя (по `documentId` или HMAC URL), иначе `{known:false, allowed:false}` |
+| `page` | — | | `{ settings, active, host, workerPolicy, reasons, selectors, top, sessionSeed, warning, egressAlert }`. `active` = `enabled && !paused && !excluded(host вкладки)`. В `settings` у модулей, чьи `exceptions` совпадают с хостом вкладки, `enabled: false`. `reasons` — только для `frameId = 0`. `workerPolicy` — `{known, allowed}` для документа отправителя (по `documentId` или HMAC URL), иначе `{known:false, allowed:false}` |
 | `stats` | `counts: {[category]: int}`, `breakdown: {[category]: {[op]: int}}`, `host` | `host` принимается, только если равен хосту вкладки или одному из 4 последних хостов, зафиксированных `onCommitted`; иначе — хост вкладки. Категории из `CATEGORIES`, 1…10000; ключи операций `^[a-zA-Z0-9_.-]{1,64}$`, кроме `__proto__/constructor/prototype` | `{}`; запись в память, сохранение отложено |
 | `egress` | `entries: Record[]` (≤ 50 учитываются) | Нужны `sender.tab`, включённые `enabled` и `egress`, вкладка не на паузе и не в исключениях, совпадение хоста отправителя и вкладки, совпадение `documentId` кадра | `{}`; запись в `egressReports`; при чувствительной отправке на сторонний хост и `egress.warnings` — `refresh` вкладке |
 | `cosmetics` | `selectors: string[]` | Только селекторы из `AD_SELECTORS ∪ ads.selectors`, без `{` `}`; модуль активен для вкладки | `{}`; `scripting.insertCSS` (`origin: 'USER'`) в `documentIds: [sender.documentId]` или `frameIds`; предыдущая таблица этого документа снимается `removeCSS` |
@@ -454,7 +497,7 @@ HTTPS-апгрейд (`threat.httpsUpgrade`): см. раздел 7.3.
 
 | `type` | Поля запроса | Результат |
 |---|---|---|
-| `state` | `tabId?: int` | `{ settings, stats, privacyState, networkCounters, egress, error, tab }`; `tab` = `{ id, url, host, paused, excluded, counts, egress } \| null`; `networkCounters` — наличие `declarativeNetRequestFeedback` |
+| `state` | `tabId?: int` | `{ settings, stats, privacyState, networkCounters, egress, error, tab }`; `tab` = `{ id, url, host, paused, excluded, modulesOff, counts, egress } \| null`; `networkCounters` — наличие `declarativeNetRequestFeedback` |
 | `patch` | `path: string`, `value` | `{ settings }`. Активация отпечатка меняется только при `path === 'fingerprint.enabled'` или `path === 'fingerprint'` со значением, содержащим `enabled` |
 | `merge` | `patch: object` | `{ settings }`. Активация отпечатка — только если `patch.fingerprint.enabled` задан |
 | `reset` | `module: string` (ключ-объект `DEFAULTS`) | `{ settings }`; модуль `fingerprint` сбрасывает и активацию |
@@ -480,15 +523,16 @@ HTTPS-апгрейд (`threat.httpsUpgrade`): см. раздел 7.3.
 | `tabs.onRemoved` | Удаление всего состояния вкладки, пересборка правил |
 | `tabs.onActivated` | Значок |
 | `webNavigation.onCommitted` | `documentId` кадра; для `frameId = 0`: история хостов вкладки (4), цепочка редиректов, сброс `tabStats`, `refresh` |
-| `webNavigation.onErrorOccurred` | Откат HTTPS (7.3) |
-| `webRequest.onBeforeRedirect` (`main_frame`) | Цепочка редиректов (`count`, `crossHost`, окно 30 с); учёт HTTPS-апгрейдов |
+| `webNavigation.onErrorOccurred` | При `ERR_BLOCKED_BY_CLIENT` на странице-редиректоре — та же обработка, что в `onBeforeNavigate` |
+| `webNavigation.onBeforeNavigate` (`frameId = 0`) | Страницы-редиректоры (`privacy.unwrapLinks`): если адрес совпадает с элементом `BSUnwrap.filters`, вкладка не на паузе, хост редиректора не в исключениях и параметр включён — `tabs.update(tabId, { url: BSUnwrap.target(url) })` (не чаще раза в 5 с на вкладку и адрес) |
+| `webRequest.onBeforeRedirect` (`main_frame`) | Цепочка редиректов (`count`, `crossHost`, окно 30 с) |
 | `webRequest.onHeadersReceived` (`main_frame`, `sub_frame`, 2xx) | `workerPolicy(headers, url)` → `workerPolicies`; `refresh` кадру |
 | `declarativeNetRequest.onRuleMatchedDebug` (только с `declarativeNetRequestFeedback`) | Статистика: сессионные правила — по `categories[ruleId]` и типу действия (`request.blocked`, `request.headers`, `request.cleaned`, `request.upgraded`); статические — `list.<rulesetId>`, исключения (ID ≥ 900000) не считаются |
 
 ### 8.5. Инициализация (`ready`)
 
 1. `storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' })` (ошибка игнорируется).
-2. Чтение `local` и `session`, список вкладок; восстановление `documentState`, `httpOnly`.
+2. Чтение `local` и `session`, список вкладок; восстановление `documentState`.
 3. `loadSettings`, ограничение статистики, очистка состояния закрытых вкладок.
 4. Импорт ключа HMAC сеанса (из `session` или новый случайный).
 5. Пересчёт `workerPolicies` старого формата, применение правил DNR и `chrome.privacy`.
@@ -558,7 +602,7 @@ isolated-скрипт буферизует статистику 500 мс и от
 | `loadSettings(raw)` → настройки | См. 5.2; не выбрасывает |
 | `localKind(host)` → `'loopback' \| 'private' \| 'ipv6' \| null` | `BSNet.localKind` |
 | `enabledRulesets(settings)` → `string[]` | Статические наборы для включения |
-| `buildRules(settings, paused?, localTabs?, httpOnly?)` → `{ rules, categories }` | См. 7.1 |
+| `buildRules(settings, paused?, localTabs?)` → `{ rules, categories }` | См. 7.1 |
 | `threatReasons(url, threatSettings, redirected?)` → `string[]` | См. 4.7; `!` некорректный URL |
 
 ### 10.2. `src/net-kind.js` → `globalThis.BSNet`
@@ -690,6 +734,14 @@ isolated-скрипт буферизует статистику 500 мс и от
 
 ---
 
+### 10.13. `src/unwrap.js` → `globalThis.BSUnwrap`
+
+| Член | Описание |
+|---|---|
+| `target(url)` → string \| null | Адрес назначения известной страницы-редиректора (до трёх вложенных уровней); `null`, если адрес не является редиректором или не содержит абсолютного адреса `http(s)` |
+| `filters` | Чувствительные к регистру regex-фильтры DNR, по одному на сервис; совпадают только с адресами, содержащими абсолютный адрес `http(s)` |
+| `hosts` | Названия поддерживаемых сервисов |
+
 ## 11. Воркеры
 
 ### 11.1. Запуск (`src/worker-launcher.js`, `BSWorkerLauncher(readConfig, requestShared, report)`)
@@ -791,7 +843,7 @@ node tools/lists.mjs
 | Файл | Содержание |
 |---|---|
 | `tests/core.test.mjs` | Настройки, миграция, правила DNR, локальные адреса, эвристика угроз, новые функции |
-| `tests/background.test.mjs` | Фон с имитацией `chrome.*`: очередь, права отправителей, пауза, статистика, политики, наборы правил, откат HTTPS |
+| `tests/background.test.mjs` | Фон с имитацией `chrome.*`: очередь, права отправителей, пауза, статистика, политики, наборы правил, безопасность ошибок HTTPS |
 | `tests/browser-identity.test.mjs` | Профили браузера и миграция |
 | `tests/channel.test.mjs` | HMAC (RFC 4231), защита от подмены и повтора |
 | `tests/audit.test.mjs` | Шум Canvas, `mask`, часовой пояс, отчёт об исходящих данных |
@@ -804,22 +856,59 @@ node tools/lists.mjs
 
 ## 14. Ограничения
 
-- Конфигурация доставляется асинхронно: самые ранние вызовы скриптов страницы до её получения проходят нативно.
+- Ранние настройки (раздел 7.3) не доходят до документов, выданных собственным Service Worker сайта, и документов без сетевого ответа (`about:blank`, `srcdoc`, `blob:`, `data:`), если те не защищены через родительскую страницу: там самые ранние вызовы проходят нативно. Уже открытые страницы после включения или изменения защиты нужно перезагрузить.
+- В фрейме третьей стороны, вложенном в другой фрейм на сайте-исключении, ранние настройки могут примениться до того, как придёт конфигурация и отключит их.
+- В режиме «на сеанс» страница, прочитавшая Canvas/WebGL раньше конфигурации, получает значение на одну страницу, а не на сеанс.
+- На страницах с заголовком CSP (и в Chrome до 128) Worker, созданный до прихода полной конфигурации, не подменяется; попап показывает его с причиной «создан до получения настроек на странице с CSP».
+- Ранние настройки передаются в заголовке `Server-Timing`; запись скрыта от Performance API, но специально написанный скрипт может её получить.
 - Подмена в MAIN world наблюдаема: изменение дескрипторов свойств, тайминги, рассогласование с CSS-раскладкой (`clientWidth`, `@media` в таблицах стилей, `ResizeObserver` показывают реальное окно). Защита не гарантирует прохождение антибот-проверок и не скрывает автоматизацию.
 - Шум Canvas различается между чтениями; это обнаружимо повторным чтением; усреднение многих чтений ослабляет шум.
 - Ограничение шрифтов меняет семейство шрифта измеряемых элементов, включая веб-шрифты сайта, если они не в списке разрешённых.
-- Воркеры: ServiceWorker, вложенные воркеры, воркеры, созданные до включения защиты, и воркеры при несовместимой CSP не подменяются.
+- Воркеры: Service Worker сайта, воркеры, созданные до включения защиты, воркеры при несовместимой CSP, воркеры другого источника и SharedWorker, вкладкам которого нужны разные значения (например, режим «на страницу»), не подменяются. Кроме первого случая, попап показывает их строкой «Без защиты на этой странице». Вложенные Worker того же источника защищены.
 - Ограничения хранилищ не удаляют данные и не закрывают уже открытые соединения IndexedDB. Заранее сохранённые ссылки на нативные функции обходят перехват.
-- Локальная сеть: имена DNS, разрешающиеся в локальные адреса (DNS rebinding), правилами не определяются.
+- Локальная сеть: имя хоста, указывающее на локальный адрес, расширение видит только по ответу (`webRequest.onResponseStarted`, поле `ip`). Первый запрос доходит; дальше имя блокируется до конца сеанса (`network.names`). До первого ответа такие запросы останавливает сам браузер (Local Network Access, Chrome 142+), если сайту не разрешён доступ к локальной сети. Проверено журналом сервера в Chromium 159.
 - Списки фильтров: переносятся только фильтры по хосту; косметические и путевые правила EasyList не используются.
-- HTTPS-апгрейд: перед откатом пользователь кратко видит страницу ошибки; откат действует до конца сеанса браузера.
+- При ошибке HTTPS сохраняется страница ошибки браузера. Расширение не повторяет запрос по HTTP и не создаёт исключения автоматически. Для HTTP явно отключите повышение до HTTPS или добавьте хост в исключения модуля угроз, затем повторите переход. Ограничения безопасности браузера сохраняются.
 - Счётчики сетевых срабатываний доступны только в dev-сборке (`declarativeNetRequestFeedback`).
 - Отчёт об исходящих данных фиксирует попытки, а не доставку; классификация — по именам полей.
+- Вход и оплата: EasyPrivacy блокирует большинство антифрод-сервисов (ThreatMetrix, iovation, Sift, Forter, Kount, Signifyd, Seon), а переключатель сервисов определения отпечатка блокирует FingerprintJS, который некоторые банки и магазины используют для защиты от мошенничества. Вход или оплата на таких сайтах могут не пройти, пока вкладка не поставлена на паузу или сайт не добавлен в исключения.
 - Эвристика угроз анализирует только адрес, без репутационных баз, сертификатов и содержимого.
 
 ---
 
 ## 15. История версий
+
+### Обновление 3.0.1
+
+Вложенные Worker того же источника получают ту же защиту и обновления настроек. Попап показывает строку «Без защиты на этой странице» для Service Worker сайта, SharedWorker с конфликтом настроек, CSP и неподдерживаемых воркеров. Новый параметр `network.names` блокирует имена, оказавшиеся локальными. Пауза вкладки снимается правилом `allowAllRequests`, правила заголовков всегда динамические. Новые тесты: `tests/tls-browser.mjs` (настоящие TLS-серверы: просроченный, чужой и недоверенный сертификаты, журнал сервера), проверки вложенных воркеров и конфликта SharedWorker. `BS_BROWSER=<путь>` запускает браузерные тесты в установленном Chrome или Яндекс Браузере (расширение загружается через CDP).
+
+Подмена и ограничения действуют уже для первого скрипта страницы (раздел 7.3), а не после асинхронной доставки настроек. Заголовки запросов — динамические правила, действуют сразу после перезапуска браузера. Исправлено: переход со страницы сайта-исключения на другой сайт отправлял настоящий User-Agent; при включённом повышении до HTTPS локальные HTTP-страницы не получали подменных заголовков. Добавлен тест `tests/early-browser.mjs` (16 сценариев) в `npm run ci`.
+
+При ошибках HTTPS больше нет автоматического перехода на HTTP и автоматических исключений для хостов. Явные исключения модуля сохранены.
+
+### Обновление 3.0.0
+
+- **Исключения по модулям**: у каждого модуля, кроме WebRTC, свой список сайтов, где выключен только он. Например, можно разрешить IndexedDB на одном сайте и сохранить на нём всю остальную защиту. Окно расширения помечает такие модули «выкл. на этом сайте». Встроенные списки снимаются для сайта, только если он в исключениях и модуля «Реклама и окна», и модуля «Приватность».
+- **Повышенная защита** (новый модуль, по умолчанию выключен): наборы правил с нейтральными названиями («Набор 1»), чтобы настройки не выдавали страну; задел для пресетов других регионов.
+  - Блокировка счётчиков и рекламных сетей набора: Яндекс.Метрика и Вебвизор, рекламные счётчики Яндекса, ADFOX, Top@Mail.ru и аналитика Mail.ru/VK, Rambler (Top100, синхронизация cookies, SSP), LiveInternet, Mediascope, AdRiver, Between, RuTarget, Buzzoola, DigitalTarget, Sape RTB, МТС AdTech, тизерные сети SMI2, 24СМИ и «Гнездо», пиксель ретаргетинга VK и др. Список собран по прогонам на главных страницах 40 крупных сайтов (без входа в аккаунт): один набор блокировал 88% запросов к известным трекерам, вместе с модулями «Приватность» и «Реклама и окна» — 99,9%. Шрифты, стили и содержимое страниц не блокировались; на части сайтов падает только их рекламный код.
+  - Плашка вверху страницы на сайтах, сервисы которых по закону обязаны хранить данные пользователей и передавать их властям по запросу (VK, OK, Mail.ru, Яндекс, Дзен, MAX). Сайты не блокируются.
+  - Свои сайты для предупреждения, список «никогда не предупреждать», свой текст.
+  - Режим «С VPN»: строгая политика WebRTC и выключенная предзагрузка на весь браузер.
+- **Единая плашка предупреждений**: все предупреждения — красная полоса вверху страницы с кнопками «Не показывать на этом сайте (сессия)» и «Закрыть».
+- **Статистика по умолчанию не собирается**; при выключении удаляется. Статистика, собранная прежними версиями, при обновлении удаляется; сбор можно включить в настройках.
+- Политика безопасности и обработки данных — версия 1.10.
+
+### Обновление 2.1.0
+
+Новые защиты, каждая включается и выключается отдельно:
+
+- **Ссылки-редиректоры** (Приватность): ссылки вида `google.com/url?q=…`, `l.facebook.com/l.php?u=…`, Messenger, Instagram, `vk.com/away.php?to=…`, `youtube.com/redirect?q=…`, Steam открываются сразу по настоящему адресу; сервис не получает запроса. Короткие ссылки (`t.co`) не раскрываются — адреса назначения в них нет.
+- **X-Client-Data** (Приватность): заголовок, по которому Google Chrome отличает копию браузера, удаляется из запросов. Защита от ETag-трекинга не добавлена: через правила расширений её сделать нельзя.
+- **Сервисы определения отпечатка** (Приватность): блокируются хосты FingerprintJS и сборки FingerprintJS, ClientJS, ThumbmarkJS на jsDelivr, unpkg и cdnjs. Внимание: EasyPrivacy блокирует большинство антифрод-сервисов (ThreatMetrix, iovation, Sift, Forter, Kount, Signifyd, Seon), а FingerprintJS используют и некоторые банки и магазины — вход или оплата на таких сайтах могут не пройти; помогает пауза вкладки или исключение сайта.
+- **Группа «Оборудование»** (Отпечаток): WebGPU, раскладка клавиатуры, несколько мониторов, квота хранилища (как у Chrome на диске 256 ГБ, а не 10 ГиБ headless-Chromium), лимит памяти JS — на странице и в воркерах.
+- **Рекламные функции браузера** (Приватность, на весь браузер): Topics, Protected Audience, измерение рекламы.
+- **Защита буфера обмена** (Устройства и данные): чтение и запись только по действию пользователя; страница не может подменить копируемый текст (поля ввода и редакторы не затрагиваются).
+- Политика безопасности и обработки данных — версия 1.8.
 
 ### Обновление 2.0.1
 
@@ -839,7 +928,7 @@ node tools/lists.mjs
 Все функции работают в движке браузера (declarativeNetRequest). Пауза вкладки и исключения сайтов действуют и на них.
 
 - **Очистка ссылок** (`Приватность → Убирать метки отслеживания`, включено вместе с модулем). Из адресов страниц и фреймов удаляются `utm_*`, `fbclid`, `gclid`, `yclid`, `msclkid` и другие идентификаторы кликов (полный список — `CLEAN_PARAMS` в `src/core.mjs`). Правило срабатывает только на адресах, где такой параметр действительно есть, поэтому перенаправление не может зациклиться.
-- **HTTPS-апгрейд** (`Угрозы → Автоматически открывать сайты по HTTPS`, по умолчанию выключено). Адреса `http://` открываются по HTTPS. Если HTTPS у сайта не работает, он до конца сеанса открывается по HTTP, и откат срабатывает один раз на хост. Локальные адреса и имена без точки не затрагиваются.
+- **HTTPS-апгрейд** (`Угрозы → Автоматически открывать сайты по HTTPS`, по умолчанию выключено). Адреса `http://` открываются по HTTPS. При ошибке HTTPS сохраняется страница ошибки браузера. Расширение не повторяет запрос по HTTP и не создаёт исключения автоматически. Для HTTP явно отключите повышение до HTTPS или добавьте хост в исключения модуля угроз, затем повторите переход. Ограничения безопасности браузера сохраняются. Локальные адреса и имена без точки не затрагиваются.
 - **Списки EasyList/EasyPrivacy** (`Реклама → Списки EasyList`, `Приватность → Списки EasyPrivacy`). Это статические наборы правил `rulesets/*.json`. Основные страницы никогда не блокируются, исключения из списков (`@@`) соблюдаются.
 - **Global Privacy Control** (`Приватность`, по умолчанию выключено). Добавляет заголовок `Sec-GPC: 1` и `navigator.globalPrivacyControl === true` на странице и в воркерах. Когда функция выключена, свойства в `navigator` нет.
 

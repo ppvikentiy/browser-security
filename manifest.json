@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Browser Security Shield",
-  "version": "2.0.1",
+  "version": "3.0.1",
   "minimum_chrome_version": "120",
   "homepage_url": "https://github.com/ppvikentiy/browser-security",
   "description": "Modular privacy shield: fingerprint spoofing, ad & tracker blocking, link cleaning, local-network protection, HTTPS upgrade, GPC.",
@@ -14,6 +14,6 @@
   "declarative_net_request": { "rule_resources": [ { "id": "easylist", "enabled": false, "path": "rulesets/easylist.json" }, { "id": "easyprivacy", "enabled": false, "path": "rulesets/easyprivacy.json" } ] },
   "content_scripts": [
     { "matches": ["http://*/*", "https://*/*"], "js": ["src/channel-main.js", "src/browser-identity.js", "src/fingerprint-tools.js", "src/worker-runtime.js", "src/worker-launcher.js", "src/egress.js", "src/net-kind.js", "src/page.js"], "world": "MAIN", "run_at": "document_start", "all_frames": true, "match_origin_as_fallback": true },
-    { "matches": ["http://*/*", "https://*/*"], "js": ["src/channel.js", "src/i18n.js", "src/content.js"], "run_at": "document_start", "all_frames": true, "match_origin_as_fallback": true }
+    { "matches": ["http://*/*", "https://*/*"], "js": ["src/channel.js", "src/i18n.js", "src/unwrap.js", "src/content.js"], "run_at": "document_start", "all_frames": true, "match_origin_as_fallback": true }
   ]
 }

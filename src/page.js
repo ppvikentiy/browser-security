@@ -21,13 +21,35 @@
   let receiveConfig = null, receivePort = null, signForBridge = null, bridgePort = null, statsTimer = null;
   let pendingStats = new Map();
   let egressQueue = [], egressTimer = null;
-  let config = null, sequence = 0;
+  let config = null, sequence = 0, seededEarly = false;
+  const bridgeQueue = [];
   const pageSeed = crypto.getRandomValues(new Uint32Array(1))[0];
+  // Settings attached to this document's response (core.mjs, buildEarlyRules). They
+  // apply from the first page script; the authenticated configuration replaces them.
+  function readEarly() {
+    try {
+      const entry = performance.getEntriesByType('navigation')[0];
+      // The extension appends last, so a same-named entry from the server is ignored.
+      const found = [...entry?.serverTiming || []].reverse().find(item => item.name === 'bs-early');
+      if (!found) return null;
+      const data = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(found.description), char => char.charCodeAt(0))));
+      if (data?.v !== 1 || !data.settings?.fingerprint?.values || !data.settings.device) return null;
+      let host = location.hostname;
+      const ancestors = location.ancestorOrigins;
+      if (ancestors?.length) try { host = new URL(ancestors[ancestors.length - 1]).hostname; } catch { /* Opaque top origin. */ }
+      return { active: true, early: true, host, settings: data.settings, workerPolicy: { known: data.worker === true, allowed: data.worker === true } };
+    } catch { return null; }
+  }
+  const early = readEarly();
   const active = module => !!(config?.active && config.settings[module]?.enabled);
   const fp = group => active('fingerprint') && config.settings.fingerprint.groups[group];
   const val = key => config.settings.fingerprint.values[key];
   const denied = () => new DOMException('Blocked by Browser Security Shield', 'NotAllowedError');
-  const sendBridge = value => { if (bridgePort && signForBridge) portPost.call(bridgePort, signForBridge(value)); };
+  const sendBridge = value => {
+    if (bridgePort && signForBridge) portPost.call(bridgePort, signForBridge(value));
+    // Protection can act before the channel opens (early settings): keep its reports.
+    else if (bridgeQueue.length < 100) bridgeQueue.push(value);
+  };
   function flushEgress() {
     cancel(egressTimer); egressTimer=null;
     if (!egressQueue.length) return;
@@ -66,9 +88,21 @@
   const on = (target, type, callback, options) => nativeAdd.call(target, type, callback, options);
   const lockdown = () => active('device') && config.settings.device.lockdown;
   const syncGPC = fingerprintTools.globalPrivacyControl(window, () => active('privacy') && config.settings.privacy.gpc);
+  // Contexts this document starts without protection; listed once each in the popup.
+  const gaps = new Set();
+  const gap = (context, reason) => {
+    const key = `${context}.${reason}`;
+    if (!config?.active || gaps.has(key) || gaps.size >= 10) return;
+    gaps.add(key); sendBridge({kind:'coverage',context,reason});
+  };
   const workers = BSWorkerLauncher(() => config && ({ ...config, pageSeed }), request => {
     sendBridge({kind:'workerRequest',...request});
-  }, report);
+  }, report, gap);
+  // A site's Service Worker runs outside any page; no content script reaches it.
+  method(window.ServiceWorkerContainer?.prototype, 'register', function (original, args) {
+    if (workers.wanted()) gap('serviceWorker', 'unsupported');
+    return Reflect.apply(original, this, args);
+  });
   function method(object, key, handler, enabled = () => true) {
     if (!object) return;
     const descriptor = Object.getOwnPropertyDescriptor(object, key);
@@ -93,6 +127,7 @@
     } catch { /* Not exposed in this browser. */ }
   }
   function seed() {
+    if (config.sessionSeed === undefined) seededEarly = true;
     return fingerprintTools.seed(config.settings.fingerprint, config.host, pageSeed, ++sequence, config.sessionSeed);
   }
 
@@ -132,6 +167,17 @@
     if (active('focus')) { report('focus', `call.${key}`); return; } return Reflect.apply(original, this, args);
   });
 
+  // The early settings travel as a Server-Timing entry; the page must not see it.
+  function hideEarlyEntry(realm) {
+    const visible = list => Array.isArray(list) ? Object.freeze(list.filter(item => item.name !== 'bs-early')) : list;
+    const target = realm.PerformanceResourceTiming?.prototype, descriptor = target && Object.getOwnPropertyDescriptor(target, 'serverTiming');
+    if (descriptor?.get && descriptor.configurable) define(target, 'serverTiming', { ...descriptor, get: fingerprintTools.mask(function () { return visible(descriptor.get.call(this)); }, descriptor.get) });
+    for (const ctor of [realm.PerformanceResourceTiming, realm.PerformanceNavigationTiming]) method(ctor?.prototype, 'toJSON', function (original, args) {
+      const json = Reflect.apply(original, this, args);
+      if (json.serverTiming) json.serverTiming = visible(json.serverTiming);
+      return json;
+    });
+  }
   const identityRealms = new WeakSet();
   const fontPolicies = new Set();
   function protectIdentity(realm) {
@@ -140,8 +186,9 @@
       if (!proto || identityRealms.has(proto)) return;
       identityRealms.add(proto);
       fingerprintTools.protectToString(realm);
+      hideEarlyEntry(realm);
       fingerprintTools.navigatorIdentity(realm, fp, () => config.settings.fingerprint.values, report, method, getter);
-      fingerprintTools.coverage(realm,fp,()=>config.settings.fingerprint.values,method,getter,report);
+      fingerprintTools.coverage(realm,fp,()=>config.settings.fingerprint.values,method,getter,report,()=>fingerprintTools.gpu(config.settings.fingerprint,seed()));
       const updateFonts = fingerprintTools.fontPolicy(realm, () => fp('fonts'), () => config.settings.fingerprint.values, report, method);
       fontPolicies.add(new WeakRef(updateFonts));
       for (const key of ['width', 'height', 'availWidth', 'availHeight']) getter(realm.Screen?.prototype, key, () => fp('screen'), () => val(key));
@@ -283,6 +330,26 @@
     report('device', `geolocation.${key}`); setTimeout(() => { if (typeof args[1] === 'function') args[1]({ code: 1, message: 'Blocked by Browser Security Shield', PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3 }); }, 0);
     return key === 'watchPosition' ? 0 : undefined;
   });
+  // Clipboard protection (device.clipboard). Reading or writing the clipboard
+  // through the asynchronous API requires a current user action, and a page
+  // cannot rewrite text copied from non-editable content (copy hijacking).
+  // Inputs, text areas and rich editors keep their own copy handling.
+  const userActivationOf = Object.getOwnPropertyDescriptor(Navigator.prototype, 'userActivation')?.get;
+  const activationActive = window.UserActivation && Object.getOwnPropertyDescriptor(UserActivation.prototype, 'isActive')?.get;
+  const userActive = () => { try { return !!(userActivationOf && activationActive && activationActive.call(userActivationOf.call(navigator))); } catch { return false; } };
+  for (const key of ['read', 'readText', 'write', 'writeText']) method(window.Clipboard?.prototype, key, function (original, args) {
+    if (!restricted('clipboard') || userActive()) return Reflect.apply(original, this, args);
+    report('device', `clipboard.${key}`);
+    return Promise.reject(new DOMException('Document is not focused or no user activation.', 'NotAllowedError'));
+  });
+  const editable = node => node instanceof Element && (node.isContentEditable || !!node.closest('input, textarea, [contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"]'));
+  for (const type of ['copy', 'cut']) on(window, type, event => {
+    if (!restricted('clipboard') || !event.isTrusted) return;
+    const origin = event.composedPath()[0], element = origin instanceof Element ? origin : origin?.parentElement;
+    if (editable(element)) return;
+    // The browser still performs its default copy of the selected text.
+    report('device', `clipboard.${type}Hijack`); event.stopImmediatePropagation();
+  }, true);
 
   function blockedURL(raw) {
     if (!active('network') || localKind(config.host)) return false;
@@ -336,6 +403,15 @@
     if (receiveConfig) return;
     try { const key = detailOf(event); receiveConfig = channel.receiver(key); receivePort = channel.receiver(key,'port'); signForBridge = channel.signer(key, 'request'); } catch { /* No protection before an authenticated configuration. */ }
   }, {capture:true,once:true});
+  function adopt(next) {
+    config = next;
+    for (const ref of fontPolicies) { const update = ref.deref(); if (update) update(); else fontPolicies.delete(ref); }
+    devices.update();
+    syncGPC();
+    workers.update();
+    // This document itself may come from the Service Worker, without early settings.
+    try { if (workers.wanted() && navigator.serviceWorker?.controller) gap('serviceWorker', 'unsupported'); } catch { /* Not available here. */ }
+  }
   function applyPacket(event) {
     try {
       const candidate = receiveConfig?.(messageData.call(event));
@@ -343,11 +419,9 @@
       if (!candidate || typeof candidate.active !== 'boolean' || !candidate.settings?.fingerprint?.values) return;
       flushStats();
       flushEgress();
-      config = candidate;
-      for (const ref of fontPolicies) { const update = ref.deref(); if (update) update(); else fontPolicies.delete(ref); }
-      devices.update();
-      syncGPC();
-      workers.update();
+      // Values already shown to the page must not change under it.
+      if (seededEarly && candidate.settings.fingerprint.mode === 'session') delete candidate.sessionSeed;
+      adopt(candidate);
       sendBridge({kind:'applied',version:candidate.version});
     } catch { /* Ignore malformed page messages. */ }
   }
@@ -359,8 +433,10 @@
       const ports = messagePorts.call(event); if (ports.length !== 1) return;
       stopEvent(event); bridgePort = ports[0]; on(bridgePort,'message',applyPacket); bridgePort.start();
       nativeRemove.call(window,'message',acceptPort,true);
+      for (const value of bridgeQueue.splice(0)) sendBridge(value);
     } catch { /* Invalid handshakes have no privileges. */ }
   }
   on(window,'message',acceptPort,true);
+  if (early) try { adopt(early); } catch { config = null; }
   for (const name of ['BSChannel','BSBrowser','BSFingerprint','BSWorkerRuntime','BSWorkerLauncher','BSEgress','BSNet']) try { delete globalThis[name]; } catch { /* Helpers are never used as settings storage. */ }
 })();

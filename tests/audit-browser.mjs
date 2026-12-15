@@ -6,7 +6,7 @@ import {mkdir,mkdtemp,writeFile} from 'node:fs/promises';
 import path from 'node:path';
 process.env.PLAYWRIGHT_BROWSERS_PATH ||= path.resolve('node_modules/.cache/browsers');
 const {chromium}=await import('playwright');
-import {waitApplied,diagnostics,waitWidget,clickWidget} from './browser-helpers.mjs';
+import {waitApplied,diagnostics,waitWidget,clickWidget,launchExtension} from './browser-helpers.mjs';
 const root=process.argv.includes('--package') ? path.resolve('dist/browser-security'):process.cwd();
 const server=createServer((req,res)=>{res.setHeader('Access-Control-Allow-Origin','*');res.setHeader('Access-Control-Allow-Headers','Content-Type');if(req.method === 'OPTIONS'){res.end();return;}res.setHeader('Content-Type','text/html');res.end(`<!doctype html><html><head><script>window.publicConfig=[];for(const name of ['__bs_config','__bs_stat','__bs_ready'])addEventListener(name,event=>publicConfig.push([name,event.detail]));window.portLeaks=[];addEventListener('message',event=>{if(event.data?.type === '__bs_port')portLeaks.push(event.data);});</script></head><body><h1>Audit fixture</h1><div class="audit-ad">Ad</div><iframe name="sink" hidden></iframe></body></html>`);});
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
@@ -15,7 +15,7 @@ await mkdir('test-results',{recursive:true});const profile=await mkdtemp(path.re
 let context,passed=0;const errors=[];
 const scenario=async(name,run)=>{await run();passed++;console.log(`PASS ${name}`);};
 try {
-  context=await chromium.launchPersistentContext(profile,{channel:'chromium',headless:true,viewport:{width:1440,height:1000},args:[`--disable-extensions-except=${root}`,`--load-extension=${root}`,'--no-proxy-server','--host-resolver-rules=MAP *.test 127.0.0.1',`--unsafely-treat-insecure-origin-as-secure=${base}`, '--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream']});
+  context=await launchExtension(chromium, profile,{channel:'chromium',headless:true,viewport:{width:1440,height:1000},args:[`--disable-extensions-except=${root}`,`--load-extension=${root}`,'--no-proxy-server','--host-resolver-rules=MAP *.test 127.0.0.1',`--unsafely-treat-insecure-origin-as-secure=${base}`, '--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream']});
   context.on('page',page=>page.on('pageerror',error=>errors.push(error.message)));
   const service=context.serviceWorkers()[0] || await context.waitForEvent('serviceworker'),id=new URL(service.url()).host;
   const ui=await context.newPage();await ui.goto(`chrome-extension://${id}/ui/options.html`);
@@ -71,7 +71,7 @@ try {
     const warning=await waitWidget(ui,site,'warning');assert.match(warning.text,/collector.test/);await clickWidget(ui,site,'warning','mute');await waitWidget(ui,site,'warning',false);
     const stored=await ui.evaluate(async()=>JSON.stringify((await chrome.storage.session.get('egressReports')).egressReports));assert.doesNotMatch(stored,/PRIVATE_VALUE|SECRET_VALUE|PHONE_SECRET|CARD_SECRET|FORM_SECRET|URL_SECRET|\/collect/);
     await ui.goto(`chrome-extension://${id}/ui/options.html#egress`);await ui.locator('#egress-report').waitFor();await ui.getByText('collector.test',{exact:true}).first().waitFor();await ui.screenshot({path:'test-results/egress-report.png',fullPage:true});
-    const popup=await context.newPage();await popup.setViewportSize({width:360,height:600});await popup.goto(`chrome-extension://${id}/ui/popup.html`);await site.bringToFront();await popup.reload();await popup.locator('.egress-preview').waitFor();assert.match(await popup.locator('.egress-preview').innerText(),/collector.test/);assert.equal(await popup.locator('.switch').count(),11);assert.equal(await popup.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);await popup.screenshot({path:'test-results/egress-popup.png'});await popup.close();
+    const popup=await context.newPage();await popup.setViewportSize({width:360,height:600});await popup.goto(`chrome-extension://${id}/ui/popup.html`);await site.bringToFront();await popup.reload();await popup.locator('.egress-preview').waitFor();assert.match(await popup.locator('.egress-preview').innerText(),/collector.test/);assert.equal(await popup.locator('.switch').count(),12);assert.equal(await popup.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);await popup.screenshot({path:'test-results/egress-popup.png'});await popup.close();
   });
   await scenario('a regular cross-host form navigation retains its metadata and original source host',async()=>{
     const formSite=await context.newPage();await formSite.goto(base+'/normal-form');await waitApplied(ui,formSite,'settings.egress.enabled',true);

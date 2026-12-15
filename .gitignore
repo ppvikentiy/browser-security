@@ -27,3 +27,7 @@ _metadata/
 /drafts/
 /notes/
 /work/
+# Notes for coding assistants and internal fix reports
+/CLAUDE.md
+/AGENTS.md
+/FIXES*.md

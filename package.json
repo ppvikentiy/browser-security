@@ -1,6 +1,6 @@
 {
   "name": "browser-security",
-  "version": "2.0.1",
+  "version": "3.0.1",
   "private": true,
   "license": "GPL-3.0-only",
   "author": "Vikentii Pachovskii",
@@ -12,10 +12,12 @@
     "check": "node tools/check.mjs",
     "test:browser": "node tests/browser.mjs",
     "test:geometry": "node tests/window-geometry.mjs",
+    "test:early": "node tests/early-browser.mjs",
+    "test:tls": "node tests/tls-browser.mjs",
     "test:audit": "node tests/audit-browser.mjs",
     "build": "node tools/build.mjs",
     "verify:package": "node tools/verify-package.mjs",
-    "ci": "npm run check && npm test && npm run build && npm run verify:package && npm run test:geometry -- --package && npm run test:browser -- --package && npm run test:audit -- --package"
+    "ci": "npm run check && npm test && npm run build && npm run verify:package && npm run test:geometry -- --package && npm run test:early -- --package && npm run test:tls -- --package && npm run test:browser -- --package && npm run test:audit -- --package"
   },
   "devDependencies": { "playwright": "1.65.1" }
 }

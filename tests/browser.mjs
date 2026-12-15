@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Vikentii Pachovskii and Browser Security contributors
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import {diagnostics,waitApplied,waitWidget,clickWidget,waitAccessibleText} from './browser-helpers.mjs';
+import {diagnostics,waitApplied,waitWidget,clickWidget,waitAccessibleText,launchExtension} from './browser-helpers.mjs';
 import { BrowserIdentity, BROWSER_PRESETS } from '../src/core.mjs';
 import path from 'node:path';
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
@@ -63,9 +63,9 @@ let context, passed = 0;
 const errors = [];
 async function scenario(name, fn) { await fn(); passed++; console.log(`PASS ${name}`); }
 try {
-  context = await chromium.launchPersistentContext(profile, {
+  context = await launchExtension(chromium, profile, {
     channel: 'chromium', headless: true, viewport: { width: 1440, height: 1000 },
-    args: [`--disable-extensions-except=${extensionRoot}`, `--load-extension=${extensionRoot}`, '--no-proxy-server', '--host-resolver-rules=MAP *.test 127.0.0.1,MAP plausible.io 127.0.0.1', `--unsafely-treat-insecure-origin-as-secure=${url('public.test').slice(0, -1)},${url('second.test').slice(0, -1)}`, '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--disable-features=LocalNetworkAccessChecks,PrivateNetworkAccessSendPreflights']
+    args: [`--disable-extensions-except=${extensionRoot}`, `--load-extension=${extensionRoot}`, '--no-proxy-server', '--host-resolver-rules=MAP *.test 127.0.0.1,MAP plausible.io 127.0.0.1,MAP fpjs.io 127.0.0.1,MAP *.fpjs.io 127.0.0.1,MAP cdn.jsdelivr.net 127.0.0.1,MAP vk.com 127.0.0.1,MAP mc.yandex.ru 127.0.0.1', `--unsafely-treat-insecure-origin-as-secure=${url('public.test').slice(0, -1)},${url('second.test').slice(0, -1)}`, '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--disable-features=LocalNetworkAccessChecks,PrivateNetworkAccessSendPreflights']
   });
   context.on('page', page => page.on('pageerror', e => errors.push(e.message)));
   const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
@@ -83,6 +83,7 @@ try {
   await page.goto(url());
   const applied = (p,expected,target = page) => waitApplied(options,target,p,expected);
   await applied('active', true);
+  await change('statistics', true);
   await scenario('extension loads; optional modules do not transiently spoof initial page values', async () => {
     assert.equal((await read()).error, '');
     assert.equal(await page.evaluate(() => window.initialCPU === navigator.hardwareConcurrency), true);
@@ -334,6 +335,35 @@ try {
     await change('device.enabled', false); await applied('settings.device.enabled', false);
     assert.ok(await page.evaluate(async () => (await fetch('/headers')).ok));
   });
+  await scenario('a module exception turns off only that module on the site: IndexedDB and identity headers', async () => {
+    const before = (await read()).settings;
+    await merge({ device: { enabled: true, exceptions: ['second.test'] }, fingerprint: { enabled: true, groups: { navigator: true }, exceptions: ['second.test'] } }); await applied('settings.device.enabled', true);
+    const probe = target => target.evaluate(async () => ({
+      idb: await new Promise(resolve => { const request = indexedDB.open('exception-probe'); request.onerror = () => resolve(request.error.name); request.onsuccess = () => { request.result.close(); resolve('allowed'); }; }),
+      cache: await caches.open('exception-probe').then(() => 'allowed', e => e.name),
+      ua: navigator.userAgent, header: (await (await fetch('/headers')).json())['user-agent']
+    }));
+    await page.reload(); await applied('active', true);
+    const protectedSite = await probe(page);
+    assert.equal(protectedSite.idb, 'NotAllowedError'); assert.equal(protectedSite.cache, 'NotAllowedError');
+    assert.notEqual(protectedSite.ua, native.ua); assert.notEqual(protectedSite.header, native.ua);
+    const excepted = await context.newPage(); await excepted.goto(url('second.test', '/exception')); await waitApplied(options, excepted, 'active', true);
+    const free = await probe(excepted);
+    assert.deepEqual(free, { idb: 'allowed', cache: 'allowed', ua: native.ua, header: native.ua });
+    // The popup marks the modules that are off for the active site only.
+    const popup = await context.newPage();
+    await popup.goto(`chrome-extension://${extensionId}/ui/popup.html`); await excepted.bringToFront(); await popup.reload(); await popup.locator('.switch').nth(11).waitFor();
+    const marks = await popup.locator('.label-title').allInnerTexts();
+    assert.equal(marks.filter(text => text.includes('выкл. на этом сайте')).length, 2, marks.join(' | '));
+    await popup.close();
+    // Removing the exception restores the module on the next page load.
+    await merge({ device: { exceptions: [] }, fingerprint: { exceptions: [] } });
+    await excepted.reload(); await waitApplied(options, excepted, 'settings.device.enabled', true);
+    const restored = await probe(excepted);
+    assert.equal(restored.idb, 'NotAllowedError'); assert.notEqual(restored.header, native.ua);
+    await excepted.close();
+    await merge({ device: before.device, fingerprint: before.fingerprint }); await applied('settings.device.enabled', before.device.enabled);
+  });
   await scenario('public-site local probes are blocked across fetch, XHR, WebSocket, beacon and images', async () => {
     await change('network.enabled', true); await applied('settings.network.enabled', true);
     assert.equal(await page.evaluate(async url => { try { await fetch(url); return false; } catch { return true; } }, url('127.0.0.1', '/probe-fetch')), true);
@@ -388,7 +418,7 @@ try {
     assert.equal(await fetchOK(url('plausible.io','/telemetry-test.js')), false);
     const tab = await options.evaluate(async href => (await chrome.tabs.query({})).find(t => t.url === href), page.url());
     await send({type:'pause',tabId:tab.id,value:true}); await applied('active', false);
-    const rules = await options.evaluate(() => chrome.declarativeNetRequest.getSessionRules());
+    const rules = await options.evaluate(async () => [...await chrome.declarativeNetRequest.getSessionRules(), ...await chrome.declarativeNetRequest.getDynamicRules()].filter(rule => !rule.action.responseHeaders));
     assert.ok(rules.some(rule => rule.action.type === 'allow' && rule.condition.tabIds?.includes(tab.id)));
     assert.equal(await fetchOK(url('plausible.io','/telemetry-paused.js')), true);
     await send({type:'pause',tabId:tab.id,value:false}); await applied('active', true);
@@ -409,15 +439,73 @@ try {
     assert.deepEqual(await options.evaluate(() => chrome.declarativeNetRequest.getEnabledRulesets()), []);
     await page.goto(url()); await applied('active', true);
   });
-  await scenario('automatic HTTPS upgrade falls back to HTTP when the site has no HTTPS', async () => {
+  await scenario('link unwrapping, identifier stripping, fingerprinting services, hardware values, ad features and clipboard protection follow their switches', async () => {
+    const before = (await read()).settings;
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: url('public.test').slice(0, -1) });
+    await merge({ privacy: { enabled: true, unwrapLinks: true, stripIds: true, fingerprinters: true }, fingerprint: { enabled: true, groups: { hardware: true } }, device: { enabled: true, clipboard: true, storage: false, indexedDB: false, cache: false, media: false, geolocation: false, lockdown: false } });
+    await applied('settings.device.clipboard', true);
+    // 1. A navigation to a redirect page goes straight to the destination; the redirect page is never requested.
+    const destination = url('public.test', '/unwrapped-destination');
+    await page.goto(`https://www.google.com/url?q=${encodeURIComponent(destination)}&sa=U`).catch(() => {});
+    await page.waitForURL(destination, { timeout: 15000 });
+    await page.goto(url('public.test', '/links')); await applied('settings.privacy.unwrapLinks', true);
+    const clicked = url('public.test', '/clicked-destination');
+    await page.evaluate(href => { const a = document.createElement('a'); a.id = 'redirect-link'; a.textContent = 'go'; a.href = `https://l.facebook.com/l.php?u=${encodeURIComponent(href)}&h=AT`; document.body.append(a); }, clicked);
+    await page.click('#redirect-link'); await page.waitForURL(clicked, { timeout: 15000 });
+    // 3. X-Client-Data is removed from requests (Chromium test builds never send it, so the rule itself is checked).
+    assert.ok((await options.evaluate(async () => [...await chrome.declarativeNetRequest.getSessionRules(), ...await chrome.declarativeNetRequest.getDynamicRules()].filter(rule => !rule.action.responseHeaders))).some(rule => rule.action.requestHeaders?.some(h => h.header === 'x-client-data' && h.operation === 'remove')));
+    // 4. Fingerprinting services and their CDN builds are blocked; other CDN files are not.
+    assert.equal(await fetchOK(url('api.fpjs.io', '/agent.js')), false);
+    assert.equal(await fetchOK(url('cdn.jsdelivr.net', '/npm/@fingerprintjs/fingerprintjs@4/dist/fp.min.js')), false);
+    assert.equal(await fetchOK(url('cdn.jsdelivr.net', '/npm/jquery@3/dist/jquery.min.js')), true);
+    // 5. Hardware group.
+    const hardware = () => page.evaluate(async () => ({ extended: screen.isExtended, quota: (await navigator.storage.estimate()).quota, heap: performance.memory?.jsHeapSizeLimit, layout: navigator.keyboard ? await navigator.keyboard.getLayoutMap().then(() => 'allowed', error => error.name) : 'absent' }));
+    const spoofed = await hardware();
+    assert.equal(spoofed.quota, 153636308582); assert.notEqual(spoofed.extended, true); assert.ok(['SecurityError', 'absent'].includes(spoofed.layout), spoofed.layout);
+    if (spoofed.heap !== undefined) assert.ok(spoofed.heap >= 4294705152, String(spoofed.heap));
+    // 7. Browser advertising features.
+    await change('privacy.adApis', true);
+    const topics = (await read()).privacyState.topics;
+    assert.ok(topics.level !== 'controlled_by_this_extension' || topics.value === false, JSON.stringify(topics));
+    await change('privacy.adApis', false);
+    // 9. Clipboard: no reading without a user action, no rewriting of copied page text.
+    assert.equal(await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 5500)).then(() => navigator.userActivation.isActive ? 'still-active' : navigator.clipboard.readText().then(() => 'allowed', error => error.name))), 'NotAllowedError');
+    const copies = async () => {
+      await page.evaluate(() => { window.copies = 0; let p = document.getElementById('copy-text'); if (!p) { p = document.createElement('p'); p.id = 'copy-text'; p.textContent = 'Plain article text'; document.body.append(p); document.addEventListener('copy', event => { window.copies++; event.clipboardData.setData('text/plain', 'HIJACKED'); event.preventDefault(); }); } const range = document.createRange(); range.selectNodeContents(p); getSelection().removeAllRanges(); getSelection().addRange(range); });
+      await page.keyboard.press('Control+C'); await page.waitForTimeout(150); return page.evaluate(() => window.copies);
+    };
+    assert.equal(await copies(), 0);
+    // Every function switches off on its own.
+    // EasyPrivacy also lists FingerprintJS hosts: switch the bundled lists off to check this switch alone.
+    await merge({ privacy: { unwrapLinks: false, stripIds: false, fingerprinters: false, lists: false }, fingerprint: { groups: { hardware: false } }, device: { clipboard: false } });
+    await applied('settings.device.clipboard', false);
+    assert.equal(await copies(), 1, 'the key press produces a trusted copy event');
+    assert.equal(await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 5500)).then(() => navigator.userActivation.isActive ? 'still-active' : navigator.clipboard.readText().then(() => 'allowed', error => error.name))), 'allowed');
+    assert.notEqual((await hardware()).quota, 153636308582);
+    assert.equal(await fetchOK(url('api.fpjs.io', '/agent.js')), true);
+    assert.equal(await fetchOK(url('cdn.jsdelivr.net', '/npm/@fingerprintjs/fingerprintjs@4/dist/fp.min.js')), true);
+    const plain = url('public.test', '/plain-destination');
+    await page.goto(`https://www.google.com/url?q=${encodeURIComponent(plain)}`).catch(() => {});
+    await page.waitForTimeout(500); assert.notEqual(page.url(), plain);
+    // grantPermissions denies every other permission of the origin; later scenarios expect the defaults.
+    await context.clearPermissions();
+    await merge({ privacy: before.privacy, fingerprint: { enabled: before.fingerprint.enabled, groups: before.fingerprint.groups }, device: before.device });
+    await page.goto(url()); await applied('active', true);
+  });
+  await scenario('HTTPS failure sends no plaintext retry; an explicit site exception permits HTTP', async () => {
     await change('threat.httpsUpgrade', true); await applied('settings.threat.httpsUpgrade', true);
-    const target = url('nohttps.test', '/upgrade-fallback');
+    const target = url('nohttps.test', '/upgrade-no-fallback');
+    const before = hits.filter(hit => hit.url === '/upgrade-no-fallback').length;
     await page.goto(target).catch(() => {});
-    await page.waitForURL(target, { timeout: 15000 });
-    assert.equal(new URL(page.url()).protocol, 'http:');
-    const rules = await options.evaluate(() => chrome.declarativeNetRequest.getSessionRules());
-    assert.ok(rules.find(rule => rule.action.type === 'upgradeScheme').condition.excludedRequestDomains.includes('nohttps.test'));
-    await change('threat.httpsUpgrade', false); await applied('settings.threat.httpsUpgrade', false);
+    await new Promise(resolve => setTimeout(resolve, 1200));
+    assert.equal(hits.filter(hit => hit.url === '/upgrade-no-fallback').length, before);
+    const rules = await options.evaluate(async () => [...await chrome.declarativeNetRequest.getSessionRules(), ...await chrome.declarativeNetRequest.getDynamicRules()].filter(rule => !rule.action.responseHeaders));
+    assert.ok(!rules.find(rule => rule.action.type === 'upgradeScheme').condition.excludedRequestDomains?.includes('nohttps.test'));
+    await change('threat.exceptions', ['nohttps.test']);
+    await page.goto(target);
+    assert.equal(hits.filter(hit => hit.url === '/upgrade-no-fallback').length, before + 1);
+    await change('threat.exceptions', []);
+    await change('threat.httpsUpgrade', false);
     await page.goto(url()); await applied('active', true);
   });
   await scenario('tab pause exempts filtering and spoofed headers, leaves another tab and global policies active', async () => {
@@ -438,21 +526,15 @@ try {
     await change('excluded', []); await applied('active', true); await other.close();
     await merge({ ads: { enabled: false }, fingerprint: { enabled: false } }); await applied('settings.fingerprint.enabled', false);
   });
-  await scenario('warnings support reasons, timed dismissal, page dismissal, whitelist and redirect metadata', async () => {
-    await merge({threat:{enabled:true,domains:['public.test']}}); await applied('settings.threat.enabled', true);
-    await waitWidget(options,page,'warning');
+  await scenario('warnings use one top bar with page and site dismissal, whitelist and redirect metadata', async () => {
+    await merge({threat:{enabled:true,domains:['public.test','second.test']}}); await applied('settings.threat.enabled', true);
     const warning = await waitWidget(options,page,'warning');
-    assert.equal(warning.title,'Обнаружена угроза'); assert.equal(warning.background,'rgb(224, 0, 22)');
-    const box = warning.rect; assert.ok(box.width <= 902 && box.width > 850 && box.height < 140);
+    assert.equal(warning.title,'Обнаружена угроза'); assert.equal(warning.background,'rgb(196, 20, 29)');
+    const box = warning.rect, width = await page.evaluate(() => document.documentElement.clientWidth);
+    assert.equal(box.top, 0); assert.equal(box.left, 0); assert.ok(box.width >= width && box.height < 80, JSON.stringify(box));
+    assert.deepEqual(warning.buttons.map(button => [button.action, button.text]), [['muteSite','Не показывать на этом сайте (сессия)'],['mute','Закрыть']]);
     assert.equal(await page.locator('[data-browser-security]').count(),0);
     await page.screenshot({ path: 'test-results/warning-red.png' });
-    await clickWidget(options,page,'warning','snooze');
-    await waitWidget(options,page,'warning',false);
-    await change('copy.opacity', 70); await applied('settings.copy.opacity', 70);
-    assert.equal(Number(!!(await diagnostics(options,page)).ui.warning), 0);
-    await page.reload(); await applied('active', true);
-    assert.equal(Number(!!(await diagnostics(options,page)).ui.warning), 0);
-    await page.goto(url('public.test','/warning-page')); await applied('active', true);
     await clickWidget(options,page,'warning','mute');
     await waitWidget(options,page,'warning',false);
     await read(); await page.reload(); await applied('active', true);
@@ -461,12 +543,20 @@ try {
     assert.equal(Number(!!(await diagnostics(options,page)).ui.warning), 0);
     const another = await context.newPage(); await another.goto(page.url());
     await waitWidget(options,another,'warning'); await another.close();
-    await page.evaluate(() => history.pushState({},'', '/warning-spa')); await waitWidget(options,page,'warning');
+    // A history change is noticed in a background tab only after a delay in some browsers.
+    await page.bringToFront(); await page.evaluate(() => history.pushState({},'', '/warning-spa')); await waitWidget(options,page,'warning');
     await clickWidget(options,page,'warning','mute'); await read(); await page.reload(); await applied('active', true);
     assert.equal(Number(!!(await diagnostics(options,page)).ui.warning), 0);
     await page.goto(url('public.test','/warning-new')); await waitWidget(options,page,'warning');
     await page.setViewportSize({width:390,height:750}); assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    const compact = await waitWidget(options,page,'warning'); assert.equal(compact.rect.top, 0); assert.ok(compact.buttons.every(button => button.rect.right <= 390));
     await page.screenshot({path:'test-results/warning-compact-mobile.png'}); await page.setViewportSize({width:1440,height:1000});
+    // "On this site (session)" hides warnings for the host in every tab and page.
+    const site = await context.newPage(); await site.goto(url('second.test','/one')); await waitWidget(options,site,'warning');
+    await clickWidget(options,site,'warning','muteSite'); await waitWidget(options,site,'warning',false);
+    await site.goto(url('second.test','/two')); await waitApplied(options,site,'active',true);
+    assert.equal(Number(!!(await diagnostics(options,site)).ui.warning), 0); await site.close();
+    await waitWidget(options,page,'warning');
     await change('threat.whitelist', ['public.test']); await page.reload(); await applied('active', true);
     assert.equal(Number(!!(await diagnostics(options,page)).ui.warning), 0);
     await merge({ threat: { http: false, whitelist: [],domains:[] } }); await applied('settings.threat.http', false);
@@ -474,6 +564,41 @@ try {
     await applied('active',true);await waitWidget(options,page,'warning',false);
     await change('threat.enabled', false); await applied('settings.threat.enabled', false);
     await waitWidget(options,page,'warning',false);
+  });
+  await scenario('enhanced protection: set trackers, site warning, own lists and With VPN mode', async () => {
+    const before = (await read()).settings;
+    // Yandex Browser blocks its own counter host by itself; the extension's part is then
+    // checked by the blocking assertions only (run with BS_BROWSER).
+    const browserBlocksCounter = !(await fetchOK(url('mc.yandex.ru', '/watch')));
+    if (browserBlocksCounter && process.env.BS_BROWSER) console.log('  the browser itself blocks mc.yandex.ru');
+    else assert.equal(browserBlocksCounter, false, 'module is off by default');
+    await merge({ enhanced: { enabled: true } }); await applied('settings.privacy.enabled', before.privacy.enabled);
+    await page.reload(); await applied('active', true);
+    assert.equal(await fetchOK(url('mc.yandex.ru', '/watch')), false);
+    assert.equal(await fetchOK(url('vk.com', '/rtrg?p=1')), false);
+    assert.equal(await fetchOK(url('vk.com', '/api')), true, 'only the retargeting path is blocked');
+    const vk = await context.newPage(); await vk.goto(url('vk.com', '/feed')); await waitApplied(options,vk,'active',true);
+    const notice = await waitWidget(options,vk,'warning');
+    assert.equal(notice.title, 'Не рекомендуем пользоваться этим сайтом.');
+    assert.match(notice.text, /по закону обязан хранить данные пользователей и передавать их властям по запросу/);
+    await vk.screenshot({ path: 'test-results/enhanced-warning.png' });
+    await change('enhanced.allowDomains', ['vk.com']); await waitWidget(options,vk,'warning',false);
+    await merge({ enhanced: { allowDomains: [], warnDomains: ['custom-warn.test'], warnText: 'Свой текст.' } });
+    await vk.goto(url('custom-warn.test', '/')); await waitApplied(options,vk,'active',true);
+    assert.match((await waitWidget(options,vk,'warning')).text, /Свой текст\./);
+    await change('enhanced.warnings', false); await waitWidget(options,vk,'warning',false); await vk.close();
+    await merge({ webrtc: { enabled: false }, privacy: { prediction: false }, enhanced: { vpn: true } });
+    let privacy = (await read()).privacyState;
+    assert.equal(privacy.webrtc.value, 'disable_non_proxied_udp'); assert.equal(privacy.prediction.value, false);
+    await change('enhanced.vpn', false); privacy = (await read()).privacyState;
+    assert.notEqual(privacy.webrtc.level, 'controlled_by_this_extension'); assert.notEqual(privacy.prediction.level, 'controlled_by_this_extension');
+    await change('enhanced.enabled', false); await page.reload(); await applied('active', true);
+    if (!browserBlocksCounter) assert.equal(await fetchOK(url('mc.yandex.ru', '/released')), true);
+    await options.goto(`chrome-extension://${extensionId}/ui/options.html#enhanced`); await options.locator('[data-path="enhanced.enabled"]').waitFor();
+    await options.getByText('Набор 1', { exact: true }).waitFor();
+    await options.screenshot({ path: 'test-results/enhanced-options.png', fullPage: true });
+    await options.goto(`chrome-extension://${extensionId}/ui/options.html`); await options.locator('#title').waitFor();
+    await merge({ enhanced: before.enhanced, webrtc: before.webrtc, privacy: before.privacy });
   });
   await scenario('copy assistant preserves visible line breaks, clears selection and survives a failed copy', async () => {
     // Stub only the isolated extension world's clipboard; the OS clipboard is untouched.
@@ -693,6 +818,8 @@ try {
   await scenario('worker CSP stays enforced with native fallback and explicit blob support', async () => {
     for (const [path, expected] of [['/csp-worker-self', native.cpu], ['/csp-worker-blob', 5]]) {
       const client = await context.newPage(); await client.goto(url('public.test', path)); await client.waitForFunction(() => navigator.hardwareConcurrency === 5);
+      // Early settings cannot read the CSP itself: wait for the full configuration (see the early-read tests).
+      await applied('settings.fingerprint.groups.workers', true, client);
       await client.evaluate(() => { window.violations = []; document.addEventListener('securitypolicyviolation', e => violations.push(e.effectiveDirective)); window.testWorker = new Worker('/workers/classic.js'); });
       assert.equal((await askWorker(client, 'testWorker')).cpu, expected);
       assert.deepEqual(await client.evaluate(() => violations), []);
@@ -798,7 +925,7 @@ try {
     const special = {timezone:'Asia/Tokyo',offset:'180',language:'fr-FR',languages:'fr-FR\nfr',fonts:'Arial\nVerdana'};
     let checked = 0;
     const valueAt = (settings,path) => path.split('.').reduce((v,key) => v[key],settings);
-    for (const section of ['focus','fingerprint','network','webrtc','ads','privacy','egress','device','threat','copy','excluded','general']) {
+    for (const section of ['focus','fingerprint','network','webrtc','ads','privacy','egress','device','threat','enhanced','copy','excluded','general']) {
       await options.goto(`chrome-extension://${extensionId}/ui/options.html#${section}`); await options.locator('[data-path]').first().waitFor();
       const paths = await options.locator('[data-path]').evaluateAll(nodes => nodes.map(n => n.dataset.path));
       for (const path of paths) {
@@ -829,7 +956,7 @@ try {
     }
     assert.ok(checked >= 80, `Checked ${checked} settings fields`);
     await merge(before); await applied('settings.language', before.language);
-    await writeFile('test-results/settings-roundtrip-report.json',JSON.stringify({checked,sections:12,passed:true},null,2));
+    await writeFile('test-results/settings-roundtrip-report.json',JSON.stringify({checked,sections:13,passed:true},null,2));
   });
   await scenario('text and number fields have consistent dimensions and saved notices expire', async () => {
     await options.goto(`chrome-extension://${extensionId}/ui/options.html#fingerprint`); await options.locator('[data-path="fingerprint.values.cpu"]').waitFor();
@@ -866,7 +993,7 @@ try {
   await scenario('settings and UI survive a real browser restart', async () => {
     await change('fingerprint.enabled', true); await change('enabled', false); await change('copy.opacity', 47);
     await context.close();
-    context = await chromium.launchPersistentContext(profile, { channel: 'chromium', headless: true, args: [`--disable-extensions-except=${extensionRoot}`, `--load-extension=${extensionRoot}`] });
+    context = await launchExtension(chromium, profile, { channel: 'chromium', headless: true, args: [`--disable-extensions-except=${extensionRoot}`, `--load-extension=${extensionRoot}`] });
     const nextWorker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
     const ui = await context.newPage(); await ui.goto(`chrome-extension://${new URL(nextWorker.url()).host}/ui/options.html#copy`);
     await ui.locator('[data-path="copy.opacity"]').waitFor();
@@ -879,7 +1006,7 @@ try {
     const popup = await context.newPage(); await popup.goto(`chrome-extension://${new URL(nextWorker.url()).host}/ui/popup.html`);
     await popup.setViewportSize({ width: 360, height: 600 });
     await popup.locator('.settings-link').waitFor();
-    assert.equal(await popup.locator('.switch').count(), 11);
+    assert.equal(await popup.locator('.switch').count(), 12);
     assert.equal(await popup.locator('.popup-root').count(), 1);
     for (const name of ['WebRTC', 'Приватность', 'Реклама и окна', 'Устройства и данные', 'Подозрительные сайты', 'Помощник копирования']) assert.equal(await popup.getByRole('checkbox', { name, exact: true }).count(), 1);
     const popupToggle = popup.locator('.field input').first();
@@ -948,14 +1075,16 @@ try {
       }})()` });
       assert.equal(result.exceptionDetails, undefined);
       const value = result.result.value;
-      assert.equal(value.toggles, 11); assert.equal(value.saved, !value.before); assert.equal(value.message, 'Изменения сохранены');
+      assert.equal(value.toggles, 12); assert.equal(value.saved, !value.before); assert.equal(value.message, 'Изменения сохранены');
       assert.ok(value.shellHeight > 300 && value.shellBottom <= value.height && value.statusBottom <= value.height && value.settingsBottom <= value.height, JSON.stringify(value));
       const screenshot = await send('Page.captureScreenshot');
       await writeFile('test-results/popup-native.png', Buffer.from(screenshot.data, 'base64'));
       await writeFile('test-results/popup-native-report.json', JSON.stringify(value, null, 2));
     } finally { await cdp.send('Target.closeTarget', {targetId:target.targetId}); await cdp.detach(); await tab.close(); }
   });
-  await scenario('extension reload stops the old bridge without uncaught context errors and a page refresh reconnects', async () => {
+  // Chrome disables an extension loaded through CDP on chrome.runtime.reload() instead of reloading it.
+  if (process.env.BS_BROWSER) console.log('SKIP extension reload: an extension loaded through CDP is disabled by chrome.runtime.reload()');
+  else await scenario('extension reload stops the old bridge without uncaught context errors and a page refresh reconnects', async () => {
     // Match a normal unpacked installation. CLI startup loading alone does not
     // enable Developer mode, so Chrome otherwise disables the extension on reload.
     const manager = await context.newPage(); await manager.goto('chrome://extensions');

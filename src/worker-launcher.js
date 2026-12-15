@@ -4,15 +4,23 @@
   function workerBootstrap(createTools, installRuntime, original, workerType, shared) {
     const g = globalThis, add = EventTarget.prototype.addEventListener, dispatch = EventTarget.prototype.dispatchEvent;
     const fetchEntry = g.fetch.bind(g), NestedWorker = g.Worker, post = g.postMessage?.bind(g);
-    const controls = new Map(), pendingStats = {};
-    let current = null, loaded = false, loading = null, statsTimer = null, nativeOnly = false, nested = null;
+    // Sources for protected child workers, read before any wrapper replaces toString.
+    const sourceOf = Function.prototype.call.bind(Function.prototype.toString);
+    const sources = [sourceOf(workerBootstrap), sourceOf(createTools), sourceOf(installRuntime)];
+    const controls = new Map(), pendingStats = {}, children = new Set();
+    let current = null, loaded = false, loading = null, statsTimer = null, nativeOnly = false, nested = null, conflict = false;
+    // Contexts left native are announced to the page, which shows them in the popup.
+    const announce = (context, reason) => { for (const port of controls.keys()) port.postMessage({ kind: 'gap', context, reason }); };
     function effective() {
       const clients = [...controls.values()];
       if (!clients.length) return null;
       const first = clients[0];
       // A shared global cannot present different identities to its clients.
       // Mixed active/paused profiles use native API results until they agree.
-      if (shared && clients.some(c => !c.active || c.host !== first.host || first.settings.fingerprint.mode === 'page' && c.pageSeed !== first.pageSeed || JSON.stringify(c.settings.fingerprint) !== JSON.stringify(first.settings.fingerprint) || JSON.stringify(c.settings.device) !== JSON.stringify(first.settings.device))) return { ...first, active: false };
+      const disagree = shared && clients.some(c => !c.active || c.host !== first.host || first.settings.fingerprint.mode === 'page' && c.pageSeed !== first.pageSeed || JSON.stringify(c.settings.fingerprint) !== JSON.stringify(first.settings.fingerprint) || JSON.stringify(c.settings.device) !== JSON.stringify(first.settings.device));
+      if (disagree && !conflict && clients.some(c => c.active)) announce('sharedWorker', 'conflict');
+      conflict = disagree;
+      if (disagree) return { ...first, active: false };
       return first;
     }
     function flush() {
@@ -21,16 +29,39 @@
       if (recipient) recipient.postMessage({ kind: 'stats', entries: pendingStats });
       for (const key of Object.keys(pendingStats)) delete pendingStats[key];
     }
-    const updateRuntime = installRuntime(createTools(), () => current, (category, operation) => {
-      const key = `${category}:${operation}`; pendingStats[key] = Math.min(10000, (pendingStats[key] || 0) + 1);
-      if (!statsTimer) statsTimer = setTimeout(flush, 300);
-    }, original);
+    const count = (key, amount = 1) => { pendingStats[key] = Math.min(10000, (pendingStats[key] || 0) + amount); if (!statsTimer) statsTimer = setTimeout(flush, 300); };
+    const tools = createTools();
+    const updateRuntime = installRuntime(tools, () => current, (category, operation) => count(`${category}:${operation}`), original);
+    const refresh = () => { current = effective(); updateRuntime(); for (const child of children) child.postMessage({ kind: 'config', config: current }); };
+    // Child workers get the same bootstrap and follow this worker's configuration.
+    const makeURL = URL.createObjectURL?.bind(URL), NativeBlob = g.Blob, Channel = g.MessageChannel, postChild = NestedWorker?.prototype.postMessage;
+    const childWanted = () => current?.active && (current.settings.fingerprint.enabled && current.settings.fingerprint.groups.workers || current.settings.device.enabled && (current.settings.device.indexedDB || current.settings.device.cache || current.settings.device.media || current.settings.device.geolocation) || current.settings.privacy?.enabled && current.settings.privacy.gpc);
+    if (NestedWorker && makeURL && Channel) tools.wrapConstructor(g, 'Worker', (target, args, next) => {
+      if (!childWanted()) return Reflect.construct(target, args, next);
+      const options = args[1], type = options?.type || 'classic';
+      let url;
+      try { url = new URL(String(args[0]), original); } catch { return Reflect.construct(target, args, next); }
+      if (url.origin !== new URL(original).origin || !['http:', 'https:', 'blob:'].includes(url.protocol) || options?.credentials && options.credentials !== 'same-origin' || !['classic', 'module'].includes(type)) {
+        announce('worker', 'unsupported'); return Reflect.construct(target, args, next);
+      }
+      let worker;
+      const code = `(${sources[0]})(${sources[1]},${sources[2]},${JSON.stringify(url.href)},${JSON.stringify(type)},false);`;
+      try { worker = Reflect.construct(target, [makeURL(new NativeBlob([code], { type: 'text/javascript' })), options], next); }
+      catch { announce('worker', 'unsupported'); return Reflect.construct(target, args, next); }
+      const pair = new Channel(); children.add(pair.port1);
+      add.call(pair.port1, 'message', event => {
+        if (event.data?.kind === 'stats') for (const [key, amount] of Object.entries(event.data.entries || {})) count(key, amount);
+        else if (event.data?.kind === 'gap') announce(event.data.context, event.data.reason);
+      });
+      pair.port1.start(); postChild.call(worker, { kind: 'bs.worker.start', config: current }, [pair.port2]);
+      return worker;
+    });
     function attach(port, cfg) {
-      controls.set(port, cfg); current = effective(); updateRuntime();
+      controls.set(port, cfg); refresh();
       add.call(port, 'message', event => {
         if (event.data?.kind === 'config') controls.set(port, event.data.config);
         else if (event.data?.kind === 'detach') { controls.delete(port); port.close(); }
-        current = effective(); updateRuntime();
+        refresh();
       });
       port.start();
     }
@@ -45,6 +76,7 @@
             nativeOnly = !response.ok || response.headers.has('content-security-policy');
             response.body?.cancel().catch(() => {});
           } catch { nativeOnly = true; }
+          if (nativeOnly) announce(shared ? 'sharedWorker' : 'worker', 'csp');
         }
         if (nativeOnly && !shared) {
           nested = new NestedWorker(original, { type: workerType, name: g.name });
@@ -88,7 +120,7 @@
       }, true);
     }
   }
-  function installLauncher(readConfig, requestShared, report) {
+  function installLauncher(readConfig, requestShared, report, gap = () => {}) {
     const NativeWorker = window.Worker, NativeSharedWorker = window.SharedWorker, NativeChannel = MessageChannel;
     const tools = BSFingerprint;
     const sourceOf = Function.prototype.call.bind(Function.prototype.toString);
@@ -104,10 +136,12 @@
     }
     function eligible(input, options, shared) {
       if (!wanted()) return null;
-      if (!readConfig().workerPolicy?.known || !readConfig().workerPolicy?.allowed || document.querySelector('meta[http-equiv="Content-Security-Policy" i]')) { report(readConfig().settings.fingerprint.enabled && readConfig().settings.fingerprint.groups.workers ? 'fingerprint' : 'device', 'worker.skippedPolicy'); return null; }
-      if (typeof input !== 'string' && !(input instanceof URL)) return null;
-      if (options?.credentials && options.credentials !== 'same-origin' || options?.type && !['classic', 'module'].includes(options.type)) return null;
-      try { const url = new URL(input, document.baseURI); if (url.origin !== location.origin || !(shared ? ['http:', 'https:'] : ['http:', 'https:', 'blob:']).includes(url.protocol)) return null; return url.href; } catch { return null; }
+      const context = shared ? 'sharedWorker' : 'worker';
+      if (!readConfig().workerPolicy?.known || !readConfig().workerPolicy?.allowed || document.querySelector('meta[http-equiv="Content-Security-Policy" i]')) { report(readConfig().settings.fingerprint.enabled && readConfig().settings.fingerprint.groups.workers ? 'fingerprint' : 'device', 'worker.skippedPolicy'); gap(context, readConfig().early && readConfig().workerPolicy?.known === false ? 'early' : 'csp'); return null; }
+      const unsupported = () => { gap(context, 'unsupported'); return null; };
+      if (typeof input !== 'string' && !(input instanceof URL)) return unsupported();
+      if (options?.credentials && options.credentials !== 'same-origin' || options?.type && !['classic', 'module'].includes(options.type)) return unsupported();
+      try { const url = new URL(input, document.baseURI); if (url.origin !== location.origin || !(shared ? ['http:', 'https:'] : ['http:', 'https:', 'blob:']).includes(url.protocol)) return unsupported(); return url.href; } catch { return unsupported(); }
     }
     function candidate(original, type, shared) {
       const key = `${original}|${type}|${shared}`;
@@ -120,6 +154,7 @@
       const pair = new NativeChannel(), binding = { port: pair.port1, close: () => pair.port1.close() }; bindings.add(binding);
       nativeAdd.call(pair.port1, 'message', event => {
         if (event.data?.kind === 'stats') for (const [key, count] of Object.entries(event.data.entries || {})) { const split = key.indexOf(':'); report(key.slice(0, split), key.slice(split + 1), count); }
+        else if (event.data?.kind === 'gap' && typeof event.data.context === 'string' && typeof event.data.reason === 'string') gap(event.data.context, event.data.reason);
       });
       pair.port1.start(); send({ kind: 'bs.worker.start', config: readConfig() }, [pair.port2]);
       return binding;
@@ -184,6 +219,7 @@
       ask(null, resolve); return facade;
     });
     return {
+      wanted,
       update() { for (const binding of bindings) { try { binding.port.postMessage({ kind: 'config', config: readConfig() }); } catch { bindings.delete(binding); } } },
       reply(value) { const request = requests.get(value.id); if (!request) return; clearTimeout(request.timer); requests.delete(value.id); if (value.url) request.complete(value.url); else request.failure(new Error(value.error || 'SharedWorker registration failed')); },
       close() { for (const binding of bindings) { try { binding.port.postMessage({ kind: 'detach' }); binding.close(); } catch {} } bindings.clear(); }

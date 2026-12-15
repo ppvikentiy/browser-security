@@ -20,6 +20,7 @@
     else if (message.kind === 'applied' && message.version === published?.version) lastApplied = {...published,settings:structuredClone(config.settings)};
     else if (message.kind === 'stats' && Array.isArray(message.entries)) for (const entry of message.entries.slice(0,200)) acceptStat(entry);
     else if (message.kind === 'egress' && Array.isArray(message.entries)) void send({type:'egress',entries:message.entries.slice(0,50)});
+    else if (message.kind === 'coverage') void send({type:'coverage',context:message.context,reason:message.reason});
   });
   privatePort.start();
   // Only the one-use key handshake is synchronous. The port transfer is
@@ -54,7 +55,10 @@
   }
   function publishConfig() {
     const source = config.settings;
-    const settings = structuredClone({focus:source.focus,fingerprint:source.fingerprint,network:source.network,device:source.device,ads:{enabled:source.ads.enabled,popups:source.ads.popups},privacy:{enabled:source.privacy.enabled,gpc:source.privacy.gpc},egress:{enabled:source.egress.enabled}});
+    // Same shape as the early settings (core.mjs earlySettings): no exception lists, so that
+    // early and full configurations of the same site compare equal (SharedWorker clients).
+    const without = ({exceptions, ...rest}) => rest;
+    const settings = structuredClone({focus:without(source.focus),fingerprint:without(source.fingerprint),network:without(source.network),device:without(source.device),ads:{enabled:source.ads.enabled,popups:source.ads.popups},privacy:{enabled:source.privacy.enabled,gpc:source.privacy.gpc},egress:{enabled:source.egress.enabled}});
     published = {active:config.active,host:config.host,settings,sessionSeed:config.sessionSeed,workerPolicy:config.workerPolicy,version:generation};
     portPost.call(privatePort,signConfig(published));
   }
@@ -142,6 +146,19 @@
   on(window, 'keyup', event => { if (!event.ctrlKey && !event.metaKey) clearSelection(); }, true);
   on(window, 'blur', clearSelection, true);
   on(window, 'scroll', drawOutline, true); on(window, 'resize', drawOutline);
+  // Link unwrapping (privacy.unwrapLinks): a link to a known redirect page is
+  // pointed at its real destination when it is activated, so the redirect
+  // service never receives the click. Covers left, middle and context-menu use.
+  function unwrapLink(event) {
+    if (!active('privacy') || !config.settings.privacy.unwrapLinks || !event.isTrusted) return;
+    const anchor = event.composedPath().find(node => node instanceof HTMLAnchorElement || node instanceof HTMLAreaElement);
+    if (!anchor?.href) return;
+    const destination = globalThis.BSUnwrap?.target(anchor.href);
+    if (!destination) return;
+    anchor.href = destination; anchor.removeAttribute('ping');
+    acceptStat({ category: 'ads', operation: 'link.unwrapped' });
+  }
+  for (const type of ['click', 'auxclick', 'contextmenu']) on(window, type, unwrapLink, true);
   function showToast(key, duration = 2500) {
     toast?.remove(); toast = hostElement(2147483647, 'toast');
     toast.style.cssText += 'bottom:24px;left:50%;transform:translateX(-50%);max-width:min(90vw,700px);padding:12px 18px;background:#202020;color:white;font:16px/1.5 system-ui;border:1px solid #777;border-radius:4px;';
@@ -168,7 +185,7 @@
     warningActionPending = true; generation++;
     const previous = config.warning;
     const url = location.href;
-    config.warning = { muted:action === 'mute', hideUntil:action === 'snooze' ? Date.now() + 180000 : 0 }; renderWarning();
+    config.warning = { muted:action === 'mute' || action === 'muteSite', hideUntil:action === 'snooze' ? Date.now() + 180000 : 0 }; renderWarning();
     try {
       const result = await send({ type:'warningAction', action, url });
       if (location.href.split('#')[0] !== url.split('#')[0]) { void refresh(); return; }
@@ -178,27 +195,35 @@
   }
   function renderWarning() {
     warning?.remove(); warning = null; clearTimeout(warningTimer);
+    // One banner style for every warning: a bar across the top of the page.
+    // Priority: Enhanced protection notice, then threat, then outgoing data.
     const outgoing = active('egress') && config?.settings.egress.warnings && config.egressAlert;
-    if (!config?.top || !(active('threat') && config.reasons.length || outgoing) || config.warning?.muted) return;
+    const threat = active('threat') && config?.reasons?.length;
+    const notice = config?.notice;
+    if (!config?.top || !(notice || threat || outgoing) || config.warning?.muted) return;
     const hideUntil = config.warning?.hideUntil || 0;
     if (Date.now() < hideUntil) { warningTimer = setTimeout(renderWarning, hideUntil - Date.now()); return; }
     if (!document.documentElement) { on(document, 'DOMContentLoaded', renderWarning, { once: true }); return; }
     warning = hostElement(2147483647, 'warning');
-    warning.style.cssText += 'top:8px;left:50%;transform:translateX(-50%);width:min(900px,calc(100vw - 16px));pointer-events:auto;';
+    warning.style.cssText += 'top:0;left:0;right:0;width:100%;pointer-events:auto;';
     const shadow = uiRoots.get(warning);
-    const card = document.createElement('section'); card.setAttribute('role', 'alert');
-    card.style.cssText = 'font:14px/1.4 system-ui;color:#fff;background:#e00016;border:1px solid #ff4556;border-radius:8px;padding:10px 16px;box-shadow:0 3px 12px #0004;text-align:center;';
-    const title = document.createElement('strong'); title.textContent = t('warning'); title.style.cssText = 'display:block;font-size:22px;font-weight:750;line-height:1.2;margin:0 0 5px;';
-    const body = document.createElement('p'); body.textContent = outgoing ? `${t('egressWarning')} ${config.egressAlert.host} (${config.egressAlert.categories.map(category=>t(`egress.${category}`)).join(', ')}).` : `${t('warningText')} ${config.reasons.map(r => t(`threat.${r}`)).join('; ')}.`;
-    body.style.cssText = 'margin:0 0 7px;';
-    const buttons = document.createElement('div'); buttons.style.cssText = 'display:flex;justify-content:center;gap:8px;flex-wrap:wrap;';
-    for (const [key, action] of [['dismiss', 'snooze'], ['mute', 'mute']]) {
-      const button = document.createElement('button'); button.type = 'button'; button.textContent = t(key); if (action === 'mute') button.title = t('muteHint');
+    const bar = document.createElement('section'); bar.setAttribute('role', 'alert');
+    bar.style.cssText = 'box-sizing:border-box;display:flex;align-items:center;justify-content:space-between;gap:8px 16px;flex-wrap:wrap;width:100%;padding:8px 16px;font:14px/1.4 system-ui,sans-serif;color:#fff;background:#c4141d;border-bottom:1px solid #8f0d14;box-shadow:0 2px 8px #0003;text-align:left;';
+    const text = document.createElement('p'); text.style.cssText = 'margin:0;flex:1 1 320px;min-width:0;overflow-wrap:anywhere;';
+    const title = document.createElement('strong'); title.style.cssText = 'font-weight:700;margin-right:6px;';
+    const body = document.createElement('span');
+    if (notice) { title.textContent = t('noticeTitle'); body.textContent = notice.text || t('noticeText'); }
+    else if (threat) { title.textContent = t('warning'); body.textContent = `${t('warningText')} ${config.reasons.map(r => t(`threat.${r}`)).join('; ')}.`; }
+    else { title.textContent = t('warning'); body.textContent = `${t('egressWarning')} ${config.egressAlert.host} (${config.egressAlert.categories.map(category=>t(`egress.${category}`)).join(', ')}).`; }
+    text.append(title, body);
+    const buttons = document.createElement('div'); buttons.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap;flex:0 0 auto;';
+    for (const [key, action, primary] of [['muteSite', 'muteSite', false], ['close', 'mute', true]]) {
+      const button = document.createElement('button'); button.type = 'button'; button.textContent = t(key); button.title = t(`${key}Hint`);
       buttonActions.set(button,action);
-      button.style.cssText = 'border:1px solid #fff;border-radius:6px;padding:5px 10px;min-height:32px;background:#fff;color:#a40010;font:600 14px/1.4 system-ui;cursor:pointer;';
+      button.style.cssText = `border:1px solid #fff;border-radius:6px;padding:4px 12px;min-height:30px;font:600 13px/1.3 system-ui,sans-serif;cursor:pointer;${primary ? 'background:#fff;color:#a40010;' : 'background:transparent;color:#fff;'}`;
       on(button, 'click', event => { event.preventDefault(); event.stopPropagation(); void hideWarning(action); }); buttons.append(button);
     }
-    card.append(title, body, buttons); shadow.append(card);
+    bar.append(text, buttons); shadow.append(bar);
   }
   on(document, 'DOMContentLoaded', () => { applyCosmetics(); renderWarning(); }, { once: true });
   refresh();

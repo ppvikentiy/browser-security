@@ -22,21 +22,21 @@ function createView() {
   const hostLabel = document.createTextNode(''), host = el('strong');
   const pause = el('button', { onclick: () => update({ type: 'pause', tabId, value: !state.tab?.paused }) });
   const exclude = el('button', { onclick: () => update({ type: 'exclude', tabId }) });
-  const hint = el('p', { className: 'hint' }), settings = el('a', { className: 'settings-link', href: 'options.html', target: '_blank' });
+  const hint = el('p', { className: 'hint' }), gaps = el('p', { className: 'hint coverage-gaps' }), settings = el('a', { className: 'settings-link', href: 'options.html', target: '_blank' });
   const about = el('a', { className: 'about-link', href: 'options.html#about', target: '_blank' });
   const credit = document.createTextNode('');
   const egress=el('section',{className:'egress-preview',hidden:true});
   // Site card first (context for every switch), then the only scroll area,
   // then a fixed footer that also hosts the save status without moving layout.
   panel.replaceChildren(
-    el('section', { className: 'site-info' }, [el('p', { className: 'host-line' }, [hostLabel, host]), hint, el('div', { className: 'popup-actions' }, [pause, exclude])]),
+    el('section', { className: 'site-info' }, [el('p', { className: 'host-line' }, [hostLabel, host]), hint, gaps, el('div', { className: 'popup-actions' }, [pause, exclude])]),
     el('div', { className: 'module-controls' }, [...rows, egress]),
     el('div', { className: 'footer' }, [el('span', { className: 'footer-links' }, [settings, about]), status, el('div', { className: 'footer-powered' }, [credit, el('a', { href: 'https://github.com/ppvikentiy/security-browser-ex', target: '_blank', rel: 'noopener noreferrer', text: 'Browser Security Shield · ppvikentiy' })])]));
   // A fade at the bottom edge shows that the module list continues below.
   const list = panel.querySelector('.module-controls');
   const updateFade = () => list.classList.toggle('more-below', list.scrollTop + list.clientHeight < list.scrollHeight - 2);
   list.addEventListener('scroll', updateFade, { passive: true }); addEventListener('resize', updateFade);
-  return { inputs, labels, hostLabel, host, pause, exclude, hint, settings, about, credit, egress, updateFade };
+  return { inputs, labels, hostLabel, host, pause, exclude, hint, gaps, settings, about, credit, egress, updateFade };
 }
 async function refresh() {
   const id = ++refreshId, next = await api({ type: 'state', tabId });
@@ -51,11 +51,12 @@ async function refresh() {
   document.querySelector('#popup-master-sub').textContent = t('allModules');
   globalToggle.disabled = false; globalToggle.checked = state.settings.enabled; globalToggle.setAttribute('aria-label', t('enabled'));
   view ||= createView();
+  const tab = state.tab, available = !!tab?.url;
   for (const module of modules) {
-    view.labels.get(module).textContent = t(module);
+    // A module switched off for this site only is marked; its switch still shows the global state.
+    view.labels.get(module).textContent = tab?.modulesOff?.includes(module) ? `${t(module)} · ${t('offHere')}` : t(module);
     const input = view.inputs.get(module); input.checked = state.settings[module].enabled; input.setAttribute('aria-label', t(module));
   }
-  const tab = state.tab, available = !!tab?.url;
   const chip = !state.settings.enabled ? 'off' : tab?.paused ? 'paused' : tab?.excluded ? 'inExceptions' : available ? 'protected' : 'unavailable';
   view.hostLabel.textContent = `${t('currentSite')}: `; view.host.textContent = available ? tab.host : '—';
   // Short labels keep both actions on one line; the full wording stays in title/aria-label.
@@ -63,14 +64,18 @@ async function refresh() {
   view.exclude.textContent = t(tab?.excluded ? 'popupExcluded' : 'popupExclude'); view.exclude.title = t(tab?.excluded ? 'inExceptions' : 'addException'); view.exclude.setAttribute('aria-label', view.exclude.title); view.exclude.disabled = !available || tab?.excluded;
   view.updateFade();
   // One short line; the counter caveat of store builds goes to the tooltip.
-  view.hint.textContent = `${t(chip)} · ${t('actions')}: ${sum(tab?.counts)}${state.networkCounters ? '' : ' ⓘ'}`;
-  view.hint.title = state.networkCounters ? '' : t('networkCountersUnavailable');
+  view.hint.textContent = state.settings.statistics ? `${t(chip)} · ${t('actions')}: ${sum(tab?.counts)}${state.networkCounters ? '' : ' ⓘ'}` : `${t(chip)} · ${t('statisticsOffShort')}`;
+  view.hint.title = !state.settings.statistics ? t('statisticsNote') : state.networkCounters ? '' : t('networkCountersUnavailable');
+  // Contexts of this page that run natively: protection must not look present there.
+  const gapList = state.settings.enabled && !tab?.paused ? tab?.gaps || [] : [];
+  view.gaps.hidden = !gapList.length;
+  view.gaps.textContent = gapList.length ? `${t('coverageGaps')}: ${gapList.map(key => { const [context, reason] = key.split('.'); return `${t(`gap.${context}`)} (${t(`gapReason.${reason}`)})`; }).join(', ')}` : '';
   view.settings.textContent = t('allSettings'); view.about.textContent = t('about'); view.credit.textContent = `${t('designCredit')} `;
   const records=tab?.egress || [];view.egress.hidden=!state.settings.egress.enabled && !records.length;
   view.egress.replaceChildren(el('strong',{text:t('egressPreview')}),...records.slice(0,3).map(record=>el('p',{text:`${record.sourceHost} → ${record.host} · ${record.categories.map(category=>t(`egress.${category}`)).join(', ') || '—'} · ${record.size === null ? t('unknown') : `${record.size} ${t('unitB')}`}`})),...(!records.length ? [el('p',{text:t('egressEmpty')})]:[]),el('a',{href:'options.html#egress',target:'_blank',text:t('fullReport')}));
 }
 globalToggle.addEventListener('change', event => update({ type: 'patch', path: 'enabled', value: event.target.checked }));
-chrome.storage.onChanged.addListener((changes, area) => { if (area === 'local' && (changes.settings || changes.stats) || area === 'session' && changes.egressReports) refresh().catch(error); });
+chrome.storage.onChanged.addListener((changes, area) => { if (area === 'local' && (changes.settings || changes.stats) || area === 'session' && (changes.egressReports || changes.coverageGaps)) refresh().catch(error); });
 async function start() {
   // An unavailable active tab must not prevent the module switches from opening.
   try { const tabs = await chrome.tabs.query({ active: true, currentWindow: true }); tabId = tabs[0]?.id; } catch { /* Settings still work without site actions. */ }

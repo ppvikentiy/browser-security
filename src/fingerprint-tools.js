@@ -54,7 +54,8 @@
     ];
     function hash(text) { let h = 2166136261; for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619); return h >>> 0; }
     function seed(fp, host, pageSeed, index, sessionSeed) {
-      return fp.mode === 'random' ? random(new U32(1))[0] ^ index : fp.mode === 'page' ? pageSeed : hash(`${fp.mode === 'session' ? `${sessionSeed}|` : ''}${host}|${fp.preset}|${stringify(fp.values)}`);
+      // Early reads have no session seed yet: never fall back to a value that stays the same across sessions.
+      return fp.mode === 'random' ? random(new U32(1))[0] ^ index : fp.mode === 'page' || fp.mode === 'session' && sessionSeed === undefined ? pageSeed : hash(`${fp.mode === 'session' ? `${sessionSeed}|` : ''}${host}|${fp.preset}|${stringify(fp.values)}`);
     }
     let noiseReads = 0;
     function noise(data, level, initial) {
@@ -420,7 +421,46 @@
       });
       return update;
     }
-    function coverage(scope,enabled,values,patch,getter,report) {
+    // "Hardware" group: newer interfaces that reveal the graphics adapter, the
+    // keyboard layout, the monitor setup, the disk size and the JS memory limit.
+    // QUOTA: what Chrome reports on a 256 GB disk (60 % of 256,060,514,304 bytes).
+    // Not 10 GiB: that is the fixed quota of headless Chromium, typical for bots.
+    // HEAP_LIMIT: the standard 64-bit desktop limit; only lower (device-dependent) values are raised.
+    const QUOTA = 153636308582, HEAP_LIMIT = 4294705152;
+    function gpuVendorOf(renderer) {
+      for (const [pattern, vendor] of [[/NVIDIA|GeForce/i, 'nvidia'], [/AMD|Radeon/i, 'amd'], [/Intel/i, 'intel'], [/Apple/i, 'apple'], [/Qualcomm|Adreno/i, 'qualcomm'], [/ARM|Mali/i, 'arm']]) if (pattern.test(renderer)) return vendor;
+      return '';
+    }
+    function hardware(scope, enabled, gpuProfile, patch, getter, report) {
+      const say = operation => report('fingerprint', `hardware.${operation}`);
+      // WebGPU adapter info: vendor consistent with the WebGL renderer profile; details hidden.
+      const info = scope.GPUAdapterInfo?.prototype;
+      if (info) for (const key of ['vendor', 'architecture', 'device', 'description']) getter(info, key, enabled, () => key === 'vendor' && gpuProfile ? gpuVendorOf(gpuProfile()[1]) : '');
+      // Keyboard layout map: refused as in a context without permission.
+      patch(scope.Keyboard?.prototype, 'getLayoutMap', function (native, args) {
+        if (!enabled()) return Reflect.apply(native, this, args);
+        say('keyboard'); return Promise.reject(new scope.DOMException('getLayoutMap() must be called from a top-level browsing context or allowed by the permission policy.', 'SecurityError'));
+      });
+      // Multi-screen details: a single screen, details refused.
+      if (scope.Screen?.prototype && Object.getOwnPropertyDescriptor(scope.Screen.prototype, 'isExtended')) getter(scope.Screen.prototype, 'isExtended', enabled, () => false);
+      patch(scope, 'getScreenDetails', function (native, args) {
+        if (!enabled()) return Reflect.apply(native, this, args);
+        say('screens'); return Promise.reject(new scope.DOMException('Permission denied.', 'NotAllowedError'));
+      });
+      // Storage quota is derived from the free disk space: report a fixed quota.
+      patch(scope.StorageManager?.prototype, 'estimate', function (native, args) {
+        const result = Reflect.apply(native, this, args);
+        if (!enabled()) return result;
+        return Promise.resolve(result).then(estimate => { say('storage'); return { ...estimate, quota: Math.max(QUOTA, estimate?.usage || 0) }; });
+      });
+      // performance.memory.jsHeapSizeLimit depends on the device memory and architecture.
+      let memory = null; try { memory = scope.performance?.memory; } catch { /* Not available. */ }
+      const memoryProto = memory && Object.getPrototypeOf(memory);
+      const heap = memoryProto && Object.getOwnPropertyDescriptor(memoryProto, 'jsHeapSizeLimit');
+      if (heap?.get) getter(memoryProto, 'jsHeapSizeLimit', enabled, function () { return Math.max(HEAP_LIMIT, heap.get.call(this)); });
+    }
+    function coverage(scope,enabled,values,patch,getter,report,gpuProfile) {
+      hardware(scope,()=>enabled('hardware'),gpuProfile,patch,getter,report);
       for(const [key,setting] of Object.entries({level:'batteryLevel',charging:'charging',chargingTime:'chargingTime',dischargingTime:'dischargingTime'})) getter(scope.BatteryManager?.prototype,key,()=>enabled('battery'),()=>key === 'level' ? values()[setting]/100 : values()[setting]);
       const nav=scope.Navigator?.prototype || scope.WorkerNavigator?.prototype;
       getter(nav,'maxTouchPoints',()=>enabled('navigator') || enabled('userAgent'),()=>values().mobile ? Math.max(1,values().maxTouchPoints) : values().maxTouchPoints);
