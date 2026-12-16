@@ -48,8 +48,8 @@ const report = process.argv.includes('--report');
 await mkdir('test-results', { recursive: true });
 const profile = await mkdtemp(path.resolve('test-results/early-'));
 let context, options, extensionId, passed = 0, failed = 0;
-async function launch() {
-  context = await launchExtension(chromium, profile, { channel: 'chromium', headless: true, args: [`--disable-extensions-except=${root}`, `--load-extension=${root}`, '--no-proxy-server', '--host-resolver-rules=MAP *.test 127.0.0.1', `--unsafely-treat-insecure-origin-as-secure=${url().slice(0, -1)}`] });
+async function launch(extra = []) {
+  context = await launchExtension(chromium, profile, { channel: 'chromium', headless: true, args: [...extra, `--disable-extensions-except=${root}`, `--load-extension=${root}`, '--no-proxy-server', '--host-resolver-rules=MAP *.test 127.0.0.1', `--unsafely-treat-insecure-origin-as-secure=${url().slice(0, -1)}`] });
   const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
   extensionId = new URL(worker.url()).host;
 }
@@ -188,10 +188,14 @@ try {
     const page = await context.newPage(); await page.goto(url('public.test', '/pause'));
     const tabId = await options.evaluate(async address => (await chrome.tabs.query({})).find(tab => tab.url === address).id, page.url());
     await send({ type: 'pause', tabId, value: true });
-    await page.goto(url('public.test', '/paused'));
+    // A pause covers the current page (reloads included); another address ends it.
     hits.length = 0;
-    const values = await visit(url('public.test', '/paused-2'), page);
-    untouched(values, 'paused'); assert.equal(hits.find(hit => hit.url === '/paused-2').ua, values.first.ua, 'paused tab sends the native header');
+    await page.reload();
+    const values = { first: await page.evaluate(() => window.first) };
+    untouched(values, 'paused'); assert.equal(hits.find(hit => hit.url === '/pause').ua, values.first.ua, 'paused tab sends the native header');
+    await page.goto(url('public.test', '/after-pause'));
+    for (let i = 0; i < 50 && (await send({ type: 'state', tabId })).tab.paused; i++) await new Promise(done => setTimeout(done, 50));
+    spoofed(await visit(url('public.test', '/after-pause-2'), page), 'the pause ended with the address change');
     spoofed(await visit(url('public.test', '/other-tab')), 'another tab while one is paused');
     await page.close();
   });
@@ -200,13 +204,37 @@ try {
     untouched(await visit(url()), 'disabled');
     await send({ type: 'patch', path: 'enabled', value: true });
   });
+  // Extension update: the installed copy is replaced while pages are open. Simulated by
+  // chrome.runtime.reload(), which Chromium handles like an update of an unpacked extension.
+  if (process.env.BS_BROWSER) console.log('SKIP extension update: an extension loaded through CDP is disabled by chrome.runtime.reload()');
+  else await scenario('after an extension update, open pages reload with spoofed values and new tabs are spoofed at once', async () => {
+    const manager = await context.newPage(); await manager.goto('chrome://extensions');
+    await manager.evaluate(() => chrome.developerPrivate.updateProfileConfiguration({ inDeveloperMode: true })); await manager.close();
+    const open = await context.newPage(); spoofed(await visit(url('public.test', '/before-update'), open), 'before update');
+    const previous = context.serviceWorkers()[0];
+    const restarted = context.waitForEvent('serviceworker', { predicate: worker => worker !== previous });
+    await options.evaluate(() => { setTimeout(() => chrome.runtime.reload(), 0); });
+    await restarted;
+    // No waiting for the new background to finish starting: the persistent rules carry over.
+    spoofed(await visit(url('public.test', '/right-after-update')), 'first tab after update');
+    await open.reload(); spoofed({ first: await open.evaluate(() => window.first), saved: await open.evaluate(() => window.savedCPU.call(navigator)), now: await open.evaluate(() => navigator.hardwareConcurrency) }, 'reloaded after update');
+    await open.close();
+    await openOptions();
+  });
   // An extension loaded through CDP (BS_BROWSER) is installed anew on every start.
   if (process.env.BS_BROWSER) console.log('SKIP browser restart: not representable with an extension loaded through CDP');
-  else await scenario('the first page after a browser restart is already spoofed, headers included', async () => {
-    await context.close(); await launch();
+  else await scenario('after a browser restart, restored tabs and the first new page are spoofed, headers included', async () => {
+    // Leave a tab open: it is restored at startup, before the extension has finished starting.
+    const keep = await context.newPage(); await keep.goto(url('public.test', '/restore-me'));
+    await context.close(); await launch(['--restore-last-session']);
     hits.length = 0;
     const values = await visit(url('public.test', '/restart'));
     spoofed(values, 'restart'); assert.equal(hits.find(hit => hit.url === '/restart').ua, values.first.ua);
+    let restored;
+    for (let i = 0; i < 100 && !restored; i++) { restored = context.pages().find(page => page.url().endsWith('/restore-me')); if (!restored) await new Promise(done => setTimeout(done, 100)); }
+    assert.ok(restored, 'the tab was restored');
+    await restored.waitForFunction(() => window.first);
+    spoofed({ first: await restored.evaluate(() => window.first), saved: await restored.evaluate(() => window.savedCPU.call(navigator)), now: await restored.evaluate(() => navigator.hardwareConcurrency) }, 'restored tab');
     await openOptions();
   });
   // Known limit, asserted so that a change in behaviour is noticed: a document

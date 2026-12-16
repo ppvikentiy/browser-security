@@ -149,7 +149,6 @@
     try { return !nativeHasFocus.call(document); } catch { return false; }
   }
   for (const type of [...focusEvents, ...lifecycle]) on(window, type, event => {
-    if (type === 'blur' && event.target === window) sendBridge({kind:'blur'});
     if (type === 'focus' && event.target === window && event.isTrusted) {
       // Element focus restoration follows in the same task as the window event.
       windowRefocus = true; cancel(refocusTimer); refocusTimer = schedule(() => { windowRefocus = false; }, 0);

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Document version | 1.13 |
-| Effective date | 15 December 2026 |
-| Applies to | Browser Security Shield, version 3.0.1 and every later version until this Policy is replaced |
+| Document version | 1.14 |
+| Effective date | 16 December 2026 |
+| Applies to | Browser Security Shield, version 3.2.0 and every later version until this Policy is replaced |
 | Languages | English (Part A) and Russian (Part B). Clause A.18 / Б.18 determines which version prevails |
 
 Русская версия — [Часть Б](#часть-б-русская-версия).
@@ -95,7 +95,7 @@ The User deletes the report under 3.3.5 at any time with the "Clear session repo
 
 (b) the response headers of documents and frames, of which only the `Content-Security-Policy` header is evaluated: its directives `worker-src`, `child-src`, `script-src`, `default-src`, `connect-src` and `require-trusted-types-for` are parsed to derive the yes/no flag stored under 3.3.7; the header value itself is not stored;
 
-(c) top-level redirect events for the address heuristics and navigation errors for link unwrapping; no original HTTP address is retained for HTTPS fallback;
+(c) top-level redirect events for the address heuristics and navigation errors for link unwrapping;
 
 (d) the host names of the last four top-level documents of each tab, to verify the origin of statistics reported by a page;
 
@@ -121,7 +121,7 @@ The User deletes the report under 3.3.5 at any time with the "Clear session repo
 
 Field and parameter values contained in such bodies, messages, forms and addresses are not copied, stored or transmitted;
 
-(g) when the User uses the copy helper, the visible text of the element selected by the User, which is written to the clipboard and is not retained;
+(g) [not used: the copy helper was removed in version 3.2.0];
 
 (h) the original values returned by the interfaces that a Protective Function replaces; these values are read only to preserve the standard error behaviour of the interfaces and are discarded immediately;
 
@@ -147,7 +147,7 @@ Volatile Memory is released when the respective component stops. The Browser sto
 
 (d) the browsing history of the Browser; the Statistics under clause 3.2.2 nevertheless contain the host names of Websites on which a Protective Function acted during the last 30 days and thus constitute a partial record of visited Websites;
 
-(e) the contents of the clipboard (the Extension writes to the clipboard only when the User invokes the copy helper and never reads from it);
+(e) the contents of the clipboard (the Extension neither reads nor writes the clipboard);
 
 (f) the User's geographic location, camera images, microphone audio and screen contents;
 
@@ -161,11 +161,11 @@ Volatile Memory is released when the respective component stops. The Browser sto
 
 5.2. **Network activity on Websites.** In the course of the User's browsing, and only towards the Websites that the User accesses, the Extension performs the following network activity:
 
-(a) **Modified requests.** Depending on the Modules switched on, the Extension adds, removes or changes the request headers `User-Agent`, `Sec-CH-UA-*`, `Accept-Language`, `Referer`, `Sec-GPC` and `X-Client-Data`, removes the parameters listed in its source code (for example, `utm_source`, `fbclid`, `gclid`) from page addresses before the request is sent, blocks requests, and changes the protocol of top-level navigations from HTTP to HTTPS. The spoofed values configured by the User are thereby transmitted to Websites.
+(a) **Modified requests.** Depending on the Modules switched on, the Extension adds, removes or changes the request headers `User-Agent`, `Sec-CH-UA-*`, `Accept-Language`, `Referer`, `Sec-GPC` and `X-Client-Data`, removes the parameters listed in its source code (for example, `utm_source`, `fbclid`, `gclid`) from page addresses before the request is sent, and blocks requests. The spoofed values configured by the User are thereby transmitted to Websites.
 
 (b) **Worker scripts.** When a Website creates a worker that the Extension protects, the Extension (1) sends from the page one additional `GET` request for the worker script to the origin of the page in order to check the HTTP status code and whether the response contains a `Content-Security-Policy` header (clause 3.4(j)); the content of that header is not parsed; the Browser attaches the cookies of that origin to this request in the same way as to any request of the page; the response body is discarded without being read; and (2) runs the Extension's protective code in the worker created by the Website and then loads and executes the Website's own worker script in that worker, as requested by the Website. No Data other than the request itself is sent, and the content of the worker script is not stored.
 
-(c) **HTTPS errors.** HTTPS errors remain on the browser error page. The Extension never automatically retries over HTTP or creates an exception after a failure. To use HTTP, explicitly disable HTTPS upgrade or add the host to the threat module exceptions, then navigate again. Browser security restrictions still apply.
+(c) **HTTPS.** The Extension does not change the protocol of navigations and does not upgrade `http://` addresses to HTTPS. HTTPS-only browsing is a setting of the Browser itself.
 
 (d) **Redirect pages.** If the function under clause 9.2.13 is switched on, the request to a redirect page listed in that clause is not sent: the link is changed before the click is processed, or the top-level request is blocked, and the Extension instead instructs the Browser to open the destination address contained in the redirect address (`tabs.update`). The redirect service therefore receives no request; the destination Website receives an ordinary request from the Browser.
 
@@ -213,7 +213,7 @@ Volatile Memory is released when the respective component stops. The Browser sto
 | 9.2.6 | Tracking identifiers in page addresses | Removes the parameters listed in the source code from page and frame addresses | Privacy |
 | 9.2.7 | Transmission of the referring address, link-auditing pings and speculative connections | Removes the `Referer` header; switches off hyperlink auditing and network prediction | Privacy |
 | 9.2.8 | Sale or sharing of Personal Data by Websites in jurisdictions that recognise the Global Privacy Control signal | Sends `Sec-GPC: 1` and exposes `navigator.globalPrivacyControl = true`. The legal effect of the signal is determined by the law applicable to the Website, not by the Extension | Privacy |
-| 9.2.9 | Unencrypted connections to Websites that support HTTPS | Opens top-level `http://` addresses over HTTPS, without automatic HTTP fallback (A.5.2(c)) | Suspicious sites |
+| 9.2.9 | Unencrypted connections to Websites that support HTTPS | Not provided: the Extension does not upgrade HTTP to HTTPS (A.5.2(c)) | — |
 | 9.2.10 | Access by Websites to storage, camera, microphone, screen capture and location | Returns a denial to the corresponding interfaces | Devices and data |
 | 9.2.11 | Transmission, to a host other than the page's host, of fields that appear to contain passwords or payment card data | Records the attempt in the outgoing-data report when the name of a transmitted field, or for forms its input type, indicates a password or a payment card (for example, an input of type `password` or a field named `card_number`), displays a warning and, on the User's instruction, blocks future requests to that host. The determination is based on field names and input types only (clause 3.4(f)(6)); field values are not used for it, and the Extension cannot confirm which data was actually sent | Outgoing data |
 | 9.2.12 | Visiting addresses with characteristics commonly used for phishing | Displays a warning based on the characteristics of the address | Suspicious sites |
@@ -295,7 +295,7 @@ Volatile Memory is released when the respective component stops. The Browser sto
 
 (g) `webRequest` — receiving redirect events and the response headers of documents and frames (clauses 3.4(b) and 3.4(c)); the Extension does not block or modify requests through this permission; the request under clause 5.2(b)(1) is made from the page itself, and its response is checked under clause 3.4(j) without using this permission;
 
-(h) `clipboardWrite` — writing text to the clipboard when the User invokes the copy helper;
+(h) [not requested: the `clipboardWrite` permission was removed in version 3.2.0];
 
 (i) access to all `http` and `https` websites — running the Protective Functions on every Website.
 
@@ -325,7 +325,7 @@ Volatile Memory is released when the respective component stops. The Browser sto
 
 (g) decisions made or not made by the User on the basis of information displayed by the Extension, including warnings, statistics and the outgoing-data report;
 
-(h) unencrypted HTTP use after the User explicitly disables HTTPS upgrade or adds an exception (A.5.2(c));
+(h) unencrypted HTTP connections, which the Extension does not upgrade (A.5.2(c));
 
 (i) changes to the Browser, the operating system, the Device or Websites that affect the operation of the Extension;
 
@@ -402,9 +402,9 @@ Volatile Memory is released when the respective component stops. The Browser sto
 
 | | |
 |---|---|
-| Версия документа | 1.13 |
-| Дата вступления в силу | 15 декабря 2026 г. |
-| Применяется к | Browser Security Shield версии 3.0.1 и каждой последующей версии до замены настоящей Политики |
+| Версия документа | 1.14 |
+| Дата вступления в силу | 16 декабря 2026 г. |
+| Применяется к | Browser Security Shield версии 3.2.0 и каждой последующей версии до замены настоящей Политики |
 | Языки | Английский (Часть A) и русский (Часть Б). Преимущественная версия определяется пунктом A.18 / Б.18 |
 
 ## Б.1. Термины и определения
@@ -489,7 +489,7 @@ Volatile Memory is released when the respective component stops. The Browser sto
 
 (б) заголовки ответов документов и фреймов, из которых оценивается только заголовок `Content-Security-Policy`: его директивы `worker-src`, `child-src`, `script-src`, `default-src`, `connect-src` и `require-trusted-types-for` разбираются для вычисления признака «да/нет», хранимого по 3.3.7; само значение заголовка не сохраняется;
 
-(в) события перенаправлений документов верхнего уровня для эвристики адресов и ошибки перехода для раскрытия ссылок; исходный HTTP-адрес для возврата после ошибки HTTPS не сохраняется;
+(в) события перенаправлений документов верхнего уровня для эвристики адресов и ошибки перехода для раскрытия ссылок;
 
 (г) имена хостов последних четырёх документов верхнего уровня каждой вкладки — для проверки происхождения статистики, сообщаемой страницей;
 
@@ -515,7 +515,7 @@ Volatile Memory is released when the respective component stops. The Browser sto
 
 Значения полей и параметров, содержащиеся в таких телах, сообщениях, формах и адресах, не копируются, не сохраняются и не передаются;
 
-(ж) при использовании Пользователем помощника копирования — видимый текст выбранного Пользователем элемента, который записывается в буфер обмена и не сохраняется;
+(ж) [не используется: помощник копирования удалён в версии 3.2.0];
 
 (з) исходные значения, возвращаемые интерфейсами, которые подменяет Защитная функция; эти значения читаются только для сохранения стандартного поведения интерфейсов при ошибках и сразу отбрасываются;
 
@@ -541,7 +541,7 @@ Volatile Memory is released when the respective component stops. The Browser sto
 
 (г) историю посещений Браузера; при этом Статистика по подпункту 3.2.2 содержит имена хостов Сайтов, на которых срабатывала Защитная функция в течение последних 30 дней, и поэтому является частичной записью посещённых Сайтов;
 
-(д) содержимое буфера обмена (Расширение записывает в буфер обмена только по команде Пользователя через помощник копирования и никогда не читает его);
+(д) содержимое буфера обмена (Расширение не читает буфер обмена и не записывает в него);
 
 (е) географическое местоположение Пользователя, изображение камеры, звук микрофона и содержимое экрана;
 
@@ -555,11 +555,11 @@ Volatile Memory is released when the respective component stops. The Browser sto
 
 5.2. **Сетевые действия в отношении Сайтов.** В ходе работы Пользователя в Браузере и только в отношении Сайтов, к которым обращается Пользователь, Расширение выполняет следующие сетевые действия:
 
-(а) **Изменение запросов.** В зависимости от включённых Модулей Расширение добавляет, удаляет или изменяет заголовки запросов `User-Agent`, `Sec-CH-UA-*`, `Accept-Language`, `Referer`, `Sec-GPC` и `X-Client-Data`; удаляет из адресов страниц параметры, перечисленные в его исходном коде (например, `utm_source`, `fbclid`, `gclid`), до отправки запроса; блокирует запросы; меняет протокол переходов верхнего уровня с HTTP на HTTPS. Подменные значения, заданные Пользователем, при этом передаются Сайтам.
+(а) **Изменение запросов.** В зависимости от включённых Модулей Расширение добавляет, удаляет или изменяет заголовки запросов `User-Agent`, `Sec-CH-UA-*`, `Accept-Language`, `Referer`, `Sec-GPC` и `X-Client-Data`; удаляет из адресов страниц параметры, перечисленные в его исходном коде (например, `utm_source`, `fbclid`, `gclid`), до отправки запроса; блокирует запросы. Подменные значения, заданные Пользователем, при этом передаются Сайтам.
 
 (б) **Скрипты воркеров.** Когда Сайт создаёт воркер, защищаемый Расширением, Расширение: (1) отправляет со страницы один дополнительный запрос `GET` скрипта воркера к источнику (origin) страницы, чтобы проверить код состояния HTTP и наличие в ответе заголовка `Content-Security-Policy` (подпункт 3.4(к)); содержимое этого заголовка не разбирается; Браузер прикрепляет к этому запросу cookies этого источника так же, как к любому запросу страницы; тело ответа отбрасывается без чтения; (2) выполняет защитный код Расширения в воркере, созданном Сайтом, после чего загружает и исполняет в этом воркере собственный скрипт воркера Сайта так, как запросил Сайт. Иные Данные, кроме самого запроса, не передаются; содержимое скрипта воркера не сохраняется.
 
-(в) **Ошибки HTTPS.** При ошибке HTTPS сохраняется страница ошибки браузера. Расширение не повторяет запрос по HTTP и не создаёт исключения автоматически. Для HTTP явно отключите повышение до HTTPS или добавьте хост в исключения модуля угроз, затем повторите переход. Ограничения безопасности браузера сохраняются.
+(в) **HTTPS.** Расширение не меняет протокол переходов и не повышает адреса `http://` до HTTPS. Работа только по HTTPS — настройка самого Браузера.
 
 (г) **Страницы-редиректоры.** Если включена функция по подпункту 9.2.13, запрос к странице-редиректору, указанной в этом подпункте, не отправляется: ссылка изменяется до обработки клика либо основной запрос блокируется, и вместо этого Расширение даёт Браузеру команду открыть адрес назначения, содержащийся в адресе редиректора (`tabs.update`). Поэтому сервис-редиректор не получает запроса; Сайт назначения получает обычный запрос Браузера.
 
@@ -607,7 +607,7 @@ Volatile Memory is released when the respective component stops. The Browser sto
 | 9.2.6 | Идентификаторы отслеживания в адресах страниц | Удаляет параметры, перечисленные в исходном коде, из адресов страниц и фреймов | Приватность |
 | 9.2.7 | Передача адреса перехода, ping-аудит ссылок и предварительные соединения | Удаляет заголовок `Referer`; отключает аудит гиперссылок и сетевое прогнозирование | Приватность |
 | 9.2.8 | Продажа или передача Персональных данных Сайтами в юрисдикциях, признающих сигнал Global Privacy Control | Отправляет `Sec-GPC: 1` и устанавливает `navigator.globalPrivacyControl = true`. Юридическое значение сигнала определяется правом, применимым к Сайту, а не Расширением | Приватность |
-| 9.2.9 | Незашифрованные соединения с Сайтами, поддерживающими HTTPS | Открывает адреса `http://` верхнего уровня по HTTPS без автоматического возврата на HTTP (Б.5.2(в)) | Подозрительные сайты |
+| 9.2.9 | Незашифрованные соединения с Сайтами, поддерживающими HTTPS | Не обеспечивается: Расширение не повышает HTTP до HTTPS (Б.5.2(в)) | — |
 | 9.2.10 | Доступ Сайтов к хранилищам, камере, микрофону, захвату экрана и местоположению | Возвращает отказ соответствующим интерфейсам | Устройства и данные |
 | 9.2.11 | Передача на хост, отличный от хоста страницы, полей, которые предположительно содержат пароли или данные платёжных карт | Фиксирует попытку в отчёте об исходящих данных, если имя передаваемого поля, а для форм — его тип, указывает на пароль или платёжную карту (например, поле типа `password` или поле с именем `card_number`), показывает предупреждение и по указанию Пользователя блокирует будущие запросы к этому хосту. Определение основано только на именах и типах полей (подпункт 3.4(е)(6)); значения полей для него не используются, и Расширение не может подтвердить, какие данные были фактически отправлены | Исходящие данные |
 | 9.2.12 | Переход по адресам с признаками, характерными для фишинга | Показывает предупреждение на основании признаков адреса | Подозрительные сайты |
@@ -689,7 +689,7 @@ Volatile Memory is released when the respective component stops. The Browser sto
 
 (ж) `webRequest` — получение событий перенаправления и заголовков ответов документов и фреймов (подпункты 3.4(б) и 3.4(в)); через это разрешение Расширение не блокирует и не изменяет запросы; запрос по подпункту 5.2(б)(1) выполняется самой страницей, и его ответ проверяется по подпункту 3.4(к) без использования этого разрешения;
 
-(з) `clipboardWrite` — запись текста в буфер обмена по команде Пользователя через помощник копирования;
+(з) [не запрашивается: разрешение `clipboardWrite` удалено в версии 3.2.0];
 
 (и) доступ ко всем сайтам `http` и `https` — работа Защитных функций на каждом Сайте.
 
@@ -719,7 +719,7 @@ Volatile Memory is released when the respective component stops. The Browser sto
 
 (ж) решениями, принятыми или не принятыми Пользователем на основании информации, отображаемой Расширением, включая предупреждения, статистику и отчёт об исходящих данных;
 
-(з) использованием HTTP после явного отключения повышения до HTTPS или добавления исключения Пользователем (Б.5.2(в));
+(з) незашифрованными HTTP-соединениями, которые Расширение не повышает (Б.5.2(в));
 
 (и) изменениями Браузера, операционной системы, Устройства или Сайтов, влияющими на работу Расширения;
 

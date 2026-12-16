@@ -56,13 +56,12 @@ export const DEFAULTS = {
   privacy: { enabled: false, broad: false, lists: true, cleanUrls: true, unwrapLinks: true, stripIds: true, fingerprinters: true, gpc: false, adApis: false, domains: [], referer: false, hyperlinkAuditing: false, prediction: false },
   egress: { enabled:false, warnings:true, trusted:[], blocked:[] },
   device: { enabled: false, storage: true, indexedDB: true, cache: true, media: true, geolocation: true, clipboard: true, lockdown: false },
-  threat: { enabled: false, httpsUpgrade: false, http: true, hosts: true, stacked: true, structure: true, redirects: true, threshold: 6, domains: [], whitelist: [] },
-  copy: { enabled: true, highlight: true, color: '#62a8ff', opacity: 80 },
+  threat: { enabled: false, http: true, hosts: true, stacked: true, structure: true, redirects: true, threshold: 6, domains: [], whitelist: [] },
   enhanced: { enabled: false, sets: ['set1'], trackers: true, warnings: true, vpn: false, warnDomains: [], allowDomains: [], warnText: '' }
 };
 // Modules that can be switched off for individual sites (`<module>.exceptions`).
 // WebRTC is a browser-wide policy and cannot be limited to a site.
-export const SITE_MODULES = ['focus', 'fingerprint', 'network', 'ads', 'privacy', 'egress', 'device', 'threat', 'enhanced', 'copy'];
+export const SITE_MODULES = ['focus', 'fingerprint', 'network', 'ads', 'privacy', 'egress', 'device', 'threat', 'enhanced'];
 for (const module of SITE_MODULES) DEFAULTS[module].exceptions = [];
 export const clone = value => structuredClone(value);
 const own = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
@@ -130,11 +129,10 @@ export function validate(settings) {
   if ((v.browserFamily === 'firefox' || v.browserFamily === 'safari') && v.clientHints) throw new Error('Client Hints');
   if (/[\r\n\0]/.test([v.userAgent, v.navVendor, v.uaPlatform, v.platform, v.browserBrand, v.architecture, v.bitness, v.platformVersion, v.uaModel].join(''))) throw new Error('header characters');
   for (const list of [s.excluded, ...SITE_MODULES.map(module => s[module].exceptions), s.ads.domains, s.privacy.domains, s.threat.domains, s.threat.whitelist,s.egress.trusted,s.egress.blocked,s.enhanced.warnDomains,s.enhanced.allowDomains]) list.splice(0, list.length, ...normalizeDomains(list));
-  range(s.copy.opacity, 0, 100, 'opacity'); range(s.threat.threshold, 2, 30, 'threshold', true);
+  range(s.threat.threshold, 2, 30, 'threshold', true);
   s.enhanced.sets = [...new Set(s.enhanced.sets)];
   if (s.enhanced.sets.some(id => !Object.hasOwn(RULE_SETS, id))) throw new Error('enhanced.sets');
   if (s.enhanced.warnText.length > 300 || /[\u0000-\u001f\u007f]/.test(s.enhanced.warnText)) throw new Error('enhanced.warnText');
-  if (!/^#[0-9a-f]{6}$/i.test(s.copy.color)) throw new Error('color');
   return s;
 }
 export function patchSettings(current, path, value) {
@@ -344,14 +342,6 @@ export function buildRules(s, paused = [], localTabs = [], localNames = []) {
   // Split into small groups (Chrome rejects regexes over 2 KB compiled); every
   // rule removes the whole list, so any single match always changes the URL.
   if (s.privacy.enabled && s.privacy.cleanUrls) for (let i = 0; i < CLEAN_PARAMS.length; i += CLEAN_GROUP) add('ads', { type: 'redirect', redirect: { transform: { queryTransform: { removeParams: CLEAN_PARAMS } } } }, { regexFilter: `^[^?#]*[?]([^#]*&)?(${CLEAN_PARAMS.slice(i, i + CLEAN_GROUP).join('|')})(=|&|#|$)`, isUrlFilterCaseSensitive: true, resourceTypes: ['main_frame', 'sub_frame'], ...excludedRequests }, 30);
-  // Independent of the warning switch: upgrading is protection, not a warning.
-  if (s.threat.httpsUpgrade) {
-    // Top-level navigations only (Chrome already upgrades mixed content).
-    // Local and single-label hosts have no public certificate: exempt them.
-    const exempt = [...new Set(skip('threat'))];
-    add('network', { type: 'upgradeScheme' }, { regexFilter: '^http://', resourceTypes: ['main_frame'], ...(exempt.length ? { excludedRequestDomains: exempt } : {}) }, 30);
-    for (const host of [...NET.loopback, ...NET.private, ...NET.ipv6, '[a-z0-9-]+']) add('allow', { type: 'allow' }, { regexFilter: `^http://([^/@]*@)?${host}(:[0-9]+)?/`, resourceTypes: ['main_frame'] }, 40);
-  }
   // Identity headers follow the fingerprint module, the others the privacy module. One rule
   // while both have the same exceptions, so the headers stay together.
   const sameSites = JSON.stringify(skip('fingerprint')) === JSON.stringify(skip('privacy'));

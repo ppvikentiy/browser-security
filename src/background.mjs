@@ -109,7 +109,7 @@ async function applyRules() {
     cspCondition = false;
   }
   categories = built.categories;
-  ruleLabels = Object.fromEntries(built.rules.map(rule => [rule.id, built.labels?.[rule.id] || { modifyHeaders: 'request.headers', redirect: 'request.cleaned', upgradeScheme: 'request.upgraded' }[rule.action.type] || 'request.blocked']));
+  ruleLabels = Object.fromEntries(built.rules.map(rule => [rule.id, built.labels?.[rule.id] || { modifyHeaders: 'request.headers', redirect: 'request.cleaned' }[rule.action.type] || 'request.blocked']));
   rulesSignature=signature;
 }
 // Static filter lists (manifest rule_resources) are switched on and off here;

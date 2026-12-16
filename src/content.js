@@ -16,8 +16,7 @@
     const message = receiveMain(event.data); if (!message) return;
     if (message.kind === 'workerRequest' && Number.isSafeInteger(message.id)) {
       send({...message,type:'sharedWorker'}).then(result => portPost.call(privatePort,signConfig({kind:'workerReply',id:message.id,url:result?.url,error:result?.error || (!result ? 'Extension unavailable' : undefined)})));
-    } else if (message.kind === 'blur') clearSelection();
-    else if (message.kind === 'applied' && message.version === published?.version) lastApplied = {...published,settings:structuredClone(config.settings)};
+    } else if (message.kind === 'applied' && message.version === published?.version) lastApplied = {...published,settings:structuredClone(config.settings)};
     else if (message.kind === 'stats' && Array.isArray(message.entries)) for (const entry of message.entries.slice(0,200)) acceptStat(entry);
     else if (message.kind === 'egress' && Array.isArray(message.entries)) void send({type:'egress',entries:message.entries.slice(0,50)});
     else if (message.kind === 'coverage') void send({type:'coverage',context:message.context,reason:message.reason});
@@ -30,7 +29,7 @@
   let config, generation = 0, counts = {}, breakdown = {}, flushTimer, disposed = false;
   let cosmeticText = '';
   const uiNodes = new Map(), uiRoots = new WeakMap(), buttonActions = new WeakMap();
-  let selected = null, modifier = false, copying = false, outline, toast, warning, warningTimer, warningActionPending = false;
+  let toast, warning, warningTimer, warningActionPending = false;
   const t = key => globalThis.BSLang(config?.settings.language || 'ru', key);
   const active = module => config?.active && config.settings[module].enabled;
   async function send(message) {
@@ -50,7 +49,7 @@
     disposed = true; generation++; clearTimeout(flushTimer); flushTimer = null;
     counts = {}; breakdown = {};
     if (config) { config = { ...config, active: false, selectors: [], reasons: [] }; publishConfig(); applyCosmetics(); }
-    clearSelection(); warning?.remove(); warning = null; clearTimeout(warningTimer);
+    warning?.remove(); warning = null; clearTimeout(warningTimer);
     showToast('extensionUpdated', 10000);
   }
   function publishConfig() {
@@ -71,7 +70,6 @@
       config = result;
       publishConfig();
       applyCosmetics(); renderWarning();
-      if (!active('copy')) clearSelection(); else drawOutline();
     } catch { /* A transient failed refresh does not invalidate this document. */ }
   }
   chrome.runtime.onMessage.addListener((message,sender,respond) => {
@@ -122,30 +120,6 @@
     (document.documentElement || document).append(host);
     return host;
   }
-  function clearSelection() { selected = null; modifier = false; outline?.remove(); outline = null; }
-  function drawOutline() {
-    outline?.remove(); outline = null;
-    if (!selected?.isConnected || !active('copy') || !config.settings.copy.highlight) return;
-    const rect = selected.getBoundingClientRect();
-    outline = hostElement(2147483646, 'outline');
-    const color = config.settings.copy.color;
-    outline.style.cssText += `left:${rect.left}px;top:${rect.top}px;width:${rect.width}px;height:${rect.height}px;box-sizing:border-box;border:2px solid ${color};border-radius:3px;opacity:${config.settings.copy.opacity / 100};`;
-  }
-  on(window, 'pointermove', event => {
-    if (!active('copy')) return;
-    modifier = event.ctrlKey || event.metaKey;
-    if (!modifier) { clearSelection(); return; }
-    const target = event.composedPath()[0];
-    if (target instanceof Element && target !== outline && target !== toast && target !== warning) { selected = target; drawOutline(); }
-  }, true);
-  on(window, 'keydown', event => {
-    if (!active('copy')) return;
-    modifier = event.ctrlKey || event.metaKey;
-    if (modifier && event.altKey && selected && !event.repeat) { event.preventDefault(); copySelection(); }
-  }, true);
-  on(window, 'keyup', event => { if (!event.ctrlKey && !event.metaKey) clearSelection(); }, true);
-  on(window, 'blur', clearSelection, true);
-  on(window, 'scroll', drawOutline, true); on(window, 'resize', drawOutline);
   // Link unwrapping (privacy.unwrapLinks): a link to a known redirect page is
   // pointed at its real destination when it is activated, so the redirect
   // service never receives the click. Covers left, middle and context-menu use.
@@ -163,22 +137,6 @@
     toast?.remove(); toast = hostElement(2147483647, 'toast');
     toast.style.cssText += 'bottom:24px;left:50%;transform:translateX(-50%);max-width:min(90vw,700px);padding:12px 18px;background:#202020;color:white;font:16px/1.5 system-ui;border:1px solid #777;border-radius:4px;';
     uiRoots.get(toast).textContent = t(key); const current = toast; setTimeout(() => current.remove(), duration);
-  }
-  async function copySelection() {
-    if (copying || !selected) return;
-    copying = true;
-    const target = selected;
-    const text = target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement ? target.value : target.innerText ?? target.textContent ?? '';
-    try {
-      try { await navigator.clipboard.writeText(text); }
-      catch {
-        const input = document.createElement('textarea'); input.value = text;
-        input.style.cssText = 'position:fixed;left:-10000px;top:0;'; document.documentElement.append(input);
-        try { input.select(); if (!document.execCommand('copy')) throw new Error('copy'); } finally { input.remove(); }
-      }
-      if (!disposed) { showToast('copied'); clearSelection(); }
-    } catch { if (!disposed) showToast('copyFailed'); }
-    finally { copying = false; }
   }
   async function hideWarning(action) {
     if (!config || warningActionPending) return;

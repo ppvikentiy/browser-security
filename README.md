@@ -1,8 +1,8 @@
 # Browser Security Shield
 
-Chrome/Edge extension (Manifest V3, Chromium ≥ 120) for privacy protection: suppression of focus signals, fingerprint spoofing, restrictions on local-network and device access, ad and tracker filtering, link cleaning, HTTPS upgrade, Global Privacy Control, an outgoing-data report and warnings about suspicious addresses.
+Chrome/Edge extension (Manifest V3, Chromium ≥ 120) for privacy protection: suppression of focus signals, fingerprint spoofing, restrictions on local-network and device access, ad and tracker filtering, link cleaning, Global Privacy Control, an outgoing-data report and warnings about suspicious addresses.
 
-- Version: 3.0.1
+- Version: 3.2.0
 - Creator: Vikentii Pachovskii
 - Repository: https://github.com/ppvikentiy/browser-security
 - License: GNU GPL v3 ([LICENSE](LICENSE)); third-party components — [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)
@@ -91,7 +91,6 @@ The order of MAIN-world files matters: `page.js` uses the globals created by the
 | `privacy` | `webRTCIPHandlingPolicy`, `hyperlinkAuditingEnabled`, `networkPredictionEnabled` |
 | `webNavigation` | `onCommitted` (document ids, per-tab host history), `onErrorOccurred` (link unwrapping) |
 | `webRequest` | `onBeforeRedirect` (redirect chains), `onHeadersReceived` (CSP for worker start-up) |
-| `clipboardWrite` | Copy helper |
 | `host_permissions: http://*/*, https://*/*` | Content-script injection, DNR redirects |
 
 ---
@@ -143,9 +142,8 @@ Principles:
 | Privacy | `privacy` | off | DNR: trackers and EasyPrivacy, link cleaning, blocking of link-redirect pages, fingerprinting services, `Sec-GPC`, `Referer` and `X-Client-Data` removal; `chrome.privacy` (hyperlink auditing, prediction) |
 | Outgoing data | `egress` | off | MAIN: submission metadata; DNR: blocking chosen hosts |
 | Devices & data | `device` | off | MAIN + workers: storage, IndexedDB, Cache API, camera/microphone/screen, geolocation |
-| Suspicious sites | `threat` | off | Address heuristics → warning; HTTPS upgrade (`threat.httpsUpgrade`, independent of `threat.enabled`) |
+| Suspicious sites | `threat` | off | Address heuristics → warning |
 | Enhanced protection | `enhanced` | off | Rule sets with neutral names: DNR blocking of set counters and ad networks; warning bar on set sites; "With VPN" mode (`chrome.privacy`) |
-| Copy helper | `copy` | on | isolated: Ctrl/⌘ + hover + Alt copies the element's visible text |
 
 Per-site module exceptions: every module except WebRTC (a browser-wide policy) has `<module>.exceptions`, a list of sites (with subdomains) where only that module is off; the rest of the protection keeps working. Unlike `excluded`, which turns everything off for a site:
 
@@ -253,8 +251,6 @@ DNR rules block requests from public pages (tabs showing a local address are exc
 
 `threatReasons(url, threat, redirected)` returns signals: `http`, `hosts`, `suffix`, `stacked`, `structure`, `redirects`. A warning is shown if the host is listed (`THREAT_HOSTS` + `threat.domains`) or the weighted score is ≥ 3 (`redirects` = 2, others = 1; `suffix` + `stacked` together count one less). `threat.whitelist` suppresses all signals. `redirects` = at least 3 HTTP redirects of the main document with at least 2 host changes.
 
-HTTPS upgrade (`threat.httpsUpgrade`): see section 7.3.
-
 ### 4.8. Enhanced protection
 
 Rule sets (`RULE_SETS` in `src/core.mjs`) have neutral names (`set1`, shown as "Set 1") so that the settings do not reveal a country if the device is inspected. Presets for other regions can be added as further sets.
@@ -266,10 +262,6 @@ Rule sets (`RULE_SETS` in `src/core.mjs`) have neutral names (`set1`, shown as "
 - `r.mradx.net` is not in the set: besides ad creatives it serves VK and Mail.ru static files (fonts), so blocking it breaks those sites.
 
 Warning bar (all warnings: Enhanced protection, suspicious sites, outgoing data): a red bar across the top of the page in a closed shadow root; "Don't show on this site (session)" (`muteSite`) hides warnings for the host in every tab until the browser closes (`mutedSites`); "Close" (`mute`) hides it for the page in this tab for the session. Priority: Enhanced protection notice, then threat, then outgoing data.
-
-### 4.9. Copy helper
-
-Hold Ctrl (or ⌘), hover an element, press Alt — the element's `value` (inputs) or `innerText` is copied. Selection outline: `copy.highlight`, `copy.color`, `copy.opacity`.
 
 ---
 
@@ -349,13 +341,9 @@ Defaults — `DEFAULTS` in `src/core.mjs`. Leaf types are checked against the de
 | `device.storage/indexedDB/cache/media/geolocation/clipboard` | boolean | `true` | |
 | `device.lockdown` | boolean | `false` | |
 | `threat.enabled` | boolean | `false` | Warnings |
-| `threat.httpsUpgrade` | boolean | `false` | Independent of `threat.enabled` |
 | `threat.http/hosts/stacked/structure/redirects` | boolean | `true` | |
 | `threat.threshold` | integer | 6 | 2…30 (label count for the `structure` signal) |
 | `threat.domains`, `threat.whitelist` | string[] | `[]` | Domains |
-| `copy.enabled`, `copy.highlight` | boolean | `true` | |
-| `copy.color` | string | `'#62a8ff'` | `#RRGGBB` |
-| `copy.opacity` | number | 80 | 0…100 |
 | `enhanced.enabled`, `enhanced.vpn` | boolean | `false` | |
 | `enhanced.trackers`, `enhanced.warnings` | boolean | `true` | |
 | `enhanced.sets` | string[] | `['set1']` | Keys of `RULE_SETS`, no duplicates |
@@ -429,8 +417,6 @@ Statistics are collected only while `statistics` is on (off by default); when it
 | `enhanced.enabled && enhanced.trackers` | `block` | 10 | Per active set: `trackers`, plus one rule per `trackerPaths` entry (`urlFilter`, case-sensitive); all types except `main_frame` |
 | `network.enabled` + `loopback`/`private`/`ipv6` | `block` | 10 | One rule per `BSNet.patterns.*` fragment, `regexFilter: ^((https?\|wss?)://)([^/@]*@)?<host>(:[0-9]+)?/`, `excludedTabIds: localTabIds` |
 | `privacy.enabled && privacy.cleanUrls` | `redirect` (`queryTransform.removeParams: CLEAN_PARAMS`) | 30 | Groups of 6 parameters: `^[^?#]*[?]([^#]*&)?(p1\|…\|p6)(=\|&\|#\|$)`, `isUrlFilterCaseSensitive: true`, `main_frame`, `sub_frame`, `excludedRequestDomains: excluded` |
-| `threat.httpsUpgrade` | `upgradeScheme` | 30 | `^http://`, `main_frame`, `excludedRequestDomains: excluded ∪ threat.exceptions` |
-| `threat.httpsUpgrade` | `allow` | 40 | `^http://` + local `BSNet.patterns` fragments and dotless names, `main_frame` |
 | `privacy.enabled && privacy.fingerprinters` | `block` | 10 | `FINGERPRINTER_DOMAINS`; and one rule per `FINGERPRINTER_PATHS` entry: `requestDomains: FINGERPRINTER_CDNS`, `urlFilter: <path>`, case-sensitive; all types except `main_frame` |
 | `privacy.enabled && privacy.unwrapLinks` | `block` | 30 | One case-sensitive rule per `BSUnwrap.filters` entry, `main_frame`, `excludedRequestDomains: excluded` |
 | Header changes exist | `modifyHeaders` (dynamic rule) | 50 | All types, `excludedRequestDomains: excluded` |
@@ -469,12 +455,6 @@ Regular expressions are split into fragments so each stays under Chrome's 2 KB c
 | `easyprivacy` | `rulesets/easyprivacy.json` | `enabled && privacy.enabled && privacy.lists` | `ads` |
 
 `enabledRulesets(settings)` returns the id list; the background synchronizes it through `declarativeNetRequest.getEnabledRulesets`/`updateEnabledRulesets`. Inside rulesets: blocks have priority 1 (`$important` — 3), exceptions (`allow`, `allowAllRequests`) priority 2, exception ids ≥ 900000. Session pause and exclusion rules (priority 1000) override static rulesets. Generation — section 13.2.
-
-### 7.3. HTTPS
-
-HTTPS errors remain on the browser error page. The Extension never automatically retries over HTTP or creates an exception after a failure. To use HTTP, explicitly disable HTTPS upgrade or add the host to the threat module exceptions, then navigate again. Browser security restrictions still apply.
-
-Local addresses and dotless names are exempt.
 
 ---
 
@@ -568,7 +548,6 @@ Implementation: `src/channel.js` ≡ `src/channel-main.js` (byte-identical, enfo
 | MAIN → isolated | `request` | `{ kind: 'stats', entries: [{ category, operation, count }] }` (≤ 200, every 200 ms) |
 | MAIN → isolated | `request` | `{ kind: 'egress', entries: Record[] }` (≤ 50, every 100 ms) |
 | MAIN → isolated | `request` | `{ kind: 'workerRequest', id, original, candidate, workerType, replace? }` |
-| MAIN → isolated | `request` | `{ kind: 'blur' }` — window lost focus (clears the copy-helper selection) |
 
 The isolated script buffers statistics for 500 ms and forwards them to the background as a `stats` message.
 
@@ -680,7 +659,7 @@ Network and submission hooks: `fetch`, `XMLHttpRequest.prototype.open/send`, `Na
 | `acceptStat(entry)` / `flush()` | Statistics buffer (500 ms, and on `pagehide`) |
 | `applyCosmetics()` | Validates selectors (`querySelector` on a fragment) and sends `cosmetics` |
 | `renderWarning()` / `hideWarning(action)` | Warning banner in a closed ShadowRoot (`z-index` 2147483647), "hide for 3 min" and "hide for this address" buttons |
-| `drawOutline()`, `copySelection()`, `showToast(key)` | Copy helper (`navigator.clipboard.writeText`, fallback `execCommand('copy')`) |
+| `showToast(key)` | Short notice at the bottom of the page (extension updated, warning could not be saved) |
 | `disconnect()` | Stops after the extension is updated/removed, shows `extensionUpdated` |
 | `uiSnapshot()` | UI element snapshot for `diagnostics` |
 
@@ -843,7 +822,7 @@ Exports:
 | File | Coverage |
 |---|---|
 | `tests/core.test.mjs` | Settings, migration, DNR rules, local addresses, threat heuristics, new features |
-| `tests/background.test.mjs` | Background with mocked `chrome.*`: queue, sender rights, pause, statistics, policies, rulesets, HTTPS failure safety |
+| `tests/background.test.mjs` | Background with mocked `chrome.*`: queue, sender rights, pause, statistics, policies, rulesets |
 | `tests/browser-identity.test.mjs` | Browser profiles and migration |
 | `tests/channel.test.mjs` | HMAC (RFC 4231), tamper and replay protection |
 | `tests/audit.test.mjs` | Canvas noise, `mask`, time zone, outgoing-data report |
@@ -868,7 +847,6 @@ Exports:
 - Storage restrictions do not delete data or close already open IndexedDB connections. References to native functions captured earlier bypass interception.
 - Local network: the extension learns that a host name points to a local address only from the answer (`webRequest.onResponseStarted`, `ip`). The first request gets through; the name is then blocked until the session ends (`network.names`). Before that, the browser itself stops such requests (Local Network Access, Chrome 142+) unless the site was allowed to access the local network. Verified with the receiving server's log in Chromium 159.
 - Filter lists: only host filters are converted; EasyList cosmetic and path rules are not used.
-- HTTPS errors remain on the browser error page. The Extension never automatically retries over HTTP or creates an exception after a failure. To use HTTP, explicitly disable HTTPS upgrade or add the host to the threat module exceptions, then navigate again. Browser security restrictions still apply.
 - Network counters are available in the development build only (`declarativeNetRequestFeedback`).
 - The outgoing-data report records attempts, not delivery; classification is by field names.
 - Logins and payments: EasyPrivacy blocks most anti-fraud services (ThreatMetrix, iovation, Sift, Forter, Kount, Signifyd, Seon) and the fingerprinting switch blocks FingerprintJS, which some banks and shops use for fraud prevention. Logging in or paying on such sites may fail until the tab is paused or the site is excluded.
@@ -880,9 +858,11 @@ Exports:
 
 Detailed per-version notes are maintained in Russian in [README-RU.md, section 15](README-RU.md#15-история-версий). Summary of changes after 2.0.0:
 
-- 3.0.1: nested same-origin Workers are protected; the popup lists contexts left unprotected; `network.names` blocks names that turned out local; real TLS tests; `BS_BROWSER` runs the browser tests in an installed Chrome or Yandex Browser.
-- 3.0.1: spoofing and restrictions apply to the first page script (section 7.3); request header rules are dynamic and work right after a browser restart; fixed the real User-Agent being sent when leaving an excepted site and on local HTTP pages with HTTPS upgrade on.
-- 3.0.1: HTTPS failures no longer retry over plaintext HTTP or create automatic host exceptions. Explicit module exceptions remain available.
+- 3.2.0: the copy helper (`copy` module) and the `clipboardWrite` permission are removed: the helper protected nothing, and Ctrl+Alt over a password field copied the password to the clipboard. Stored `copy` settings are ignored.
+- 3.2.0: the HTTPS upgrade (`threat.httpsUpgrade`) is removed to reduce the code that rewrites navigations; a stored value of this setting is ignored. For HTTPS-only browsing use the browser's own setting (Chrome: "Always use secure connections"; Edge: "Automatically switch to more secure connections").
+- 3.2.0: new tests for restored tabs after a browser restart and for an extension update with open pages; security policy 1.14.
+- 3.0.1: nested same-origin Workers are protected; the popup lists contexts left unprotected; `network.names` blocks names that turned out local; `BS_BROWSER` runs the browser tests in an installed Chrome or Yandex Browser.
+- 3.0.1: spoofing and restrictions apply to the first page script (section 7.3); request header rules are dynamic and work right after a browser restart; fixed the real User-Agent being sent when leaving an excepted site.
 
 - 3.0.0: Set 1 extended from live runs on the home pages of 40 large regional sites (no sign-in): the set alone blocked 88% of requests to known trackers, together with Privacy and Ads & popups 99.9%; no fonts, styles or page content were blocked, only some sites' own ad code fails. Per-site module exceptions: every module except WebRTC has its own list of sites where only it is off (for example, allow IndexedDB on one site without losing the rest of the protection); the popup marks such modules. the "Enhanced protection" module (off by default): rule sets with neutral names; blocking of regional counters and ad networks; a warning bar on sites whose services must store user data and hand it to the authorities; own warning and never-warn lists and text; "With VPN" mode (strict WebRTC, no prediction). All warnings now use one bar at the top of the page with "Don't show on this site (session)" and "Close". Protection statistics are off by default; switching them off deletes them (statistics collected by earlier versions are deleted on update; collection can be switched on in the settings). Security policy 1.10.
 

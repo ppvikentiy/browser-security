@@ -1,11 +1,11 @@
 MICROSOFT EDGE ADD-ONS — STORE LISTING
-Browser Security Shield 3.0.1
+Browser Security Shield 3.2.0
 
 === NAME ===
 Browser Security Shield
 
 === SHORT DESCRIPTION ===
-Modular privacy shield: fingerprint spoofing, ad & tracker blocking, link cleaning, local-network protection, HTTPS upgrade, GPC.
+Modular privacy shield: fingerprint spoofing, ad & tracker blocking, link cleaning, local-network protection, GPC.
 
 === DESCRIPTION ===
 Browser Security Shield is a modular privacy extension for Microsoft Edge. Every protection is a separate module that you switch on or off on its own. Most modules are off by default, so your browsing does not change until you decide what to enable.
@@ -35,9 +35,6 @@ PRIVACY
 - Optionally removes the Referer header and turns off link-auditing pings and network prediction.
 - Optionally sends the Global Privacy Control signal (Sec-GPC header and navigator.globalPrivacyControl), which several jurisdictions recognise as a "do not sell or share my data" request.
 
-AUTOMATIC HTTPS
-Opens http:// websites over HTTPS. HTTPS errors remain on the browser error page. The Extension never automatically retries over HTTP or creates an exception after a failure. To use HTTP, explicitly disable HTTPS upgrade or add the host to the threat module exceptions, then navigate again. Browser security restrictions still apply. Local addresses are never upgraded.
-
 OUTGOING DATA REPORT
 Shows which form field names a page tried to send and to which hosts, for example a "password" field sent to another domain, and warns you on the page when a password or card field goes to a third-party site. Only field names, categories, sizes and destination hosts are recorded, never the values you type. A destination host can be blocked with one click.
 
@@ -49,9 +46,6 @@ Warns about addresses with typical phishing characteristics (unencrypted HTTP, u
 
 ENHANCED PROTECTION
 Rule sets with neutral names (Set 1, more to come) that tailor protection to particular regions. Blocks regional visit counters and ad networks; shows a warning bar at the top of the page when you open a site whose service is required by law to store user data and hand it to the authorities on request (the site is not blocked). Add your own sites to warn about, sites never to warn about and your own warning text. "With VPN" mode sets the strict WebRTC policy and turns off preloading so the browser does not bypass your VPN; it does not replace a VPN.
-
-COPY HELPER (on by default)
-Hold Ctrl, point at any element and press Alt to copy its visible text.
 
 CONTROL
 - One master switch, a switch for every module and a reset for each module.

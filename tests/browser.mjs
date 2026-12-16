@@ -89,7 +89,7 @@ try {
     assert.equal(await page.evaluate(() => window.initialCPU === navigator.hardwareConcurrency), true);
     assert.equal(await page.evaluate(() => window.initialWidth === screen.width), true);
     await options.locator('#title').waitFor();
-    await merge({ excluded: ['private-work.test'], copy: { opacity: 79 } }); await applied('settings.copy.opacity', 79);
+    await merge({ excluded: ['private-work.test'], threat: { threshold: 13 } }); await applied('settings.threat.threshold', 13);
     assert.equal(await page.evaluate(() => typeof window.testConfig),'undefined');
     assert.equal(await page.evaluate(() => typeof window.BSChannel),'undefined');
     await page.evaluate(() => { window.heldHints = navigator.userAgentData; });
@@ -352,7 +352,7 @@ try {
     assert.deepEqual(free, { idb: 'allowed', cache: 'allowed', ua: native.ua, header: native.ua });
     // The popup marks the modules that are off for the active site only.
     const popup = await context.newPage();
-    await popup.goto(`chrome-extension://${extensionId}/ui/popup.html`); await excepted.bringToFront(); await popup.reload(); await popup.locator('.switch').nth(11).waitFor();
+    await popup.goto(`chrome-extension://${extensionId}/ui/popup.html`); await excepted.bringToFront(); await popup.reload(); await popup.locator('.switch').nth(10).waitFor();
     const marks = await popup.locator('.label-title').allInnerTexts();
     assert.equal(marks.filter(text => text.includes('выкл. на этом сайте')).length, 2, marks.join(' | '));
     await popup.close();
@@ -492,22 +492,6 @@ try {
     await merge({ privacy: before.privacy, fingerprint: { enabled: before.fingerprint.enabled, groups: before.fingerprint.groups }, device: before.device });
     await page.goto(url()); await applied('active', true);
   });
-  await scenario('HTTPS failure sends no plaintext retry; an explicit site exception permits HTTP', async () => {
-    await change('threat.httpsUpgrade', true); await applied('settings.threat.httpsUpgrade', true);
-    const target = url('nohttps.test', '/upgrade-no-fallback');
-    const before = hits.filter(hit => hit.url === '/upgrade-no-fallback').length;
-    await page.goto(target).catch(() => {});
-    await new Promise(resolve => setTimeout(resolve, 1200));
-    assert.equal(hits.filter(hit => hit.url === '/upgrade-no-fallback').length, before);
-    const rules = await options.evaluate(async () => [...await chrome.declarativeNetRequest.getSessionRules(), ...await chrome.declarativeNetRequest.getDynamicRules()].filter(rule => !rule.action.responseHeaders));
-    assert.ok(!rules.find(rule => rule.action.type === 'upgradeScheme').condition.excludedRequestDomains?.includes('nohttps.test'));
-    await change('threat.exceptions', ['nohttps.test']);
-    await page.goto(target);
-    assert.equal(hits.filter(hit => hit.url === '/upgrade-no-fallback').length, before + 1);
-    await change('threat.exceptions', []);
-    await change('threat.httpsUpgrade', false);
-    await page.goto(url()); await applied('active', true);
-  });
   await scenario('tab pause exempts filtering and spoofed headers, leaves another tab and global policies active', async () => {
     const other = await context.newPage();
     await other.goto(url('second.test')); await applied('active', true, other);
@@ -539,7 +523,7 @@ try {
     await waitWidget(options,page,'warning',false);
     await read(); await page.reload(); await applied('active', true);
     assert.equal(Number(!!(await diagnostics(options,page)).ui.warning), 0);
-    await change('copy.opacity', 69); await applied('settings.copy.opacity', 69);
+    await change('threat.threshold', 14); await applied('settings.threat.threshold', 14);
     assert.equal(Number(!!(await diagnostics(options,page)).ui.warning), 0);
     const another = await context.newPage(); await another.goto(page.url());
     await waitWidget(options,another,'warning'); await another.close();
@@ -600,26 +584,12 @@ try {
     await options.goto(`chrome-extension://${extensionId}/ui/options.html`); await options.locator('#title').waitFor();
     await merge({ enhanced: before.enhanced, webrtc: before.webrtc, privacy: before.privacy });
   });
-  await scenario('copy assistant preserves visible line breaks, clears selection and survives a failed copy', async () => {
-    // Stub only the isolated extension world's clipboard; the OS clipboard is untouched.
-    const cdp = await context.newCDPSession(page), worlds = [];
-    cdp.on('Runtime.executionContextCreated', ({ context }) => worlds.push(context));
-    await cdp.send('Runtime.enable');
-    const isolated = worlds.find(w => w.origin === `chrome-extension://${extensionId}` || w.name === 'Browser Security Shield');
-    assert.ok(isolated, JSON.stringify(worlds));
-    const evaluate = expression => cdp.send('Runtime.evaluate', { contextId: isolated.id, expression, returnByValue: true, awaitPromise: true });
-    await evaluate("Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{window.__copied=text;}}})");
-    await page.keyboard.down('Control'); await page.locator('#copyTarget').hover();
-    await waitWidget(options,page,'outline');
-    await page.keyboard.down('Alt'); await page.keyboard.up('Alt'); await page.keyboard.up('Control');
-    const copied = await evaluate('window.__copied'); assert.equal(copied.result.value, 'First line\nSecond line');
-    await waitWidget(options,page,'outline',false);
-    await evaluate("navigator.clipboard.writeText=async()=>{throw new Error('test')};document.execCommand=()=>false");
+  await scenario('there is no copy assistant: Ctrl+Alt over an element draws nothing and copies nothing', async () => {
+    await page.evaluate(() => { window.__copied = null; navigator.clipboard.writeText = async text => { window.__copied = text; }; });
     await page.keyboard.down('Control'); await page.locator('#copyTarget').hover(); await page.keyboard.down('Alt'); await page.keyboard.up('Alt'); await page.keyboard.up('Control');
-    await waitAccessibleText(page,'Не удалось скопировать. Повторите попытку.');
-    await evaluate('navigator.clipboard.writeText=async text=>{window.__retried=text}');
-    await page.keyboard.down('Control'); await page.locator('#copyTarget').hover(); await page.keyboard.down('Alt'); await page.keyboard.up('Alt'); await page.keyboard.up('Control');
-    assert.equal((await evaluate('window.__retried')).result.value, 'First line\nSecond line'); await cdp.detach();
+    await page.waitForTimeout(300);
+    assert.equal(await page.evaluate(() => window.__copied), null);
+    await waitWidget(options, page, 'outline', false);
   });
   await scenario('UI languages, live synchronization, reset, global release and statistics clearing', async () => {
     const secondUI = await context.newPage(); await secondUI.goto(options.url());
@@ -638,7 +608,7 @@ try {
     const feedback=(await read()).networkCounters;
     for (const category of ['focus', 'fingerprint', 'network', 'device', 'ads',...(feedback ? ['headers']:[])]) assert.ok(recorded[category] > 0, `Missing stats: ${category}`);
     if(!feedback) {assert.equal(recorded.headers,undefined);await options.goto(`chrome-extension://${extensionId}/ui/options.html#stats`);await options.getByText('Мережеві лічильники недоступні в цій інсталяції. Правила блокування працюють незалежно.').waitFor();}
-    await change('copy.opacity', 35); await send({ type: 'reset', module: 'ads' }); assert.equal((await read()).settings.copy.opacity, 35);
+    await change('threat.threshold', 15); await send({ type: 'reset', module: 'ads' }); assert.equal((await read()).settings.threat.threshold, 15);
     await send({ type: 'clearStats' }); assert.equal(Object.keys((await read()).stats.sites).length, 0);
     await change('language', 'ru'); await change('enabled', true); await applied('active', true);
     await options.goto(`chrome-extension://${extensionId}/ui/options.html`);
@@ -883,7 +853,7 @@ try {
       for (const detail of ['{}','{',JSON.stringify({active:false,settings:{fingerprint:{values:{cpu:999}}}})]) window.dispatchEvent(new CustomEvent('__bs_config',{detail}));
       window.postMessage({type:'__bs_port',packet:'{}'},'*',[new MessageChannel().port1]);
     });
-    await change('copy.opacity',52); await applied('settings.copy.opacity',52);
+    await change('threat.threshold',16); await applied('settings.threat.threshold',16);
     assert.equal(await page.evaluate(()=>navigator.hardwareConcurrency),priorCPU);
     assert.equal(await page.evaluate(()=>typeof window.BSChannel),'undefined'); assert.equal(await page.evaluate(()=>observedConfig),3);
   });
@@ -925,7 +895,7 @@ try {
     const special = {timezone:'Asia/Tokyo',offset:'180',language:'fr-FR',languages:'fr-FR\nfr',fonts:'Arial\nVerdana'};
     let checked = 0;
     const valueAt = (settings,path) => path.split('.').reduce((v,key) => v[key],settings);
-    for (const section of ['focus','fingerprint','network','webrtc','ads','privacy','egress','device','threat','enhanced','copy','excluded','general']) {
+    for (const section of ['focus','fingerprint','network','webrtc','ads','privacy','egress','device','threat','enhanced','excluded','general']) {
       await options.goto(`chrome-extension://${extensionId}/ui/options.html#${section}`); await options.locator('[data-path]').first().waitFor();
       const paths = await options.locator('[data-path]').evaluateAll(nodes => nodes.map(n => n.dataset.path));
       for (const path of paths) {
@@ -991,14 +961,14 @@ try {
     await change('fingerprint.enabled', false); await applied('settings.fingerprint.enabled', false);
   });
   await scenario('settings and UI survive a real browser restart', async () => {
-    await change('fingerprint.enabled', true); await change('enabled', false); await change('copy.opacity', 47);
+    await change('fingerprint.enabled', true); await change('enabled', false); await change('threat.threshold', 17);
     await context.close();
     context = await launchExtension(chromium, profile, { channel: 'chromium', headless: true, args: [`--disable-extensions-except=${extensionRoot}`, `--load-extension=${extensionRoot}`] });
     const nextWorker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
-    const ui = await context.newPage(); await ui.goto(`chrome-extension://${new URL(nextWorker.url()).host}/ui/options.html#copy`);
-    await ui.locator('[data-path="copy.opacity"]').waitFor();
+    const ui = await context.newPage(); await ui.goto(`chrome-extension://${new URL(nextWorker.url()).host}/ui/options.html#threat`);
+    await ui.locator('[data-path="threat.threshold"]').waitFor();
     assert.equal(await ui.locator('#global-enabled').isChecked(), false);
-    assert.equal(await ui.locator('[data-path="copy.opacity"]').inputValue(), '47');
+    assert.equal(await ui.locator('[data-path="threat.threshold"]').inputValue(), '17');
     await ui.goto(`chrome-extension://${new URL(nextWorker.url()).host}/ui/options.html#fingerprint`);
     await ui.locator('[data-path="fingerprint.enabled"]').waitFor();
     assert.equal(await ui.locator('[data-path="fingerprint.enabled"]').isChecked(), true);
@@ -1006,9 +976,9 @@ try {
     const popup = await context.newPage(); await popup.goto(`chrome-extension://${new URL(nextWorker.url()).host}/ui/popup.html`);
     await popup.setViewportSize({ width: 360, height: 600 });
     await popup.locator('.settings-link').waitFor();
-    assert.equal(await popup.locator('.switch').count(), 12);
+    assert.equal(await popup.locator('.switch').count(), 11);
     assert.equal(await popup.locator('.popup-root').count(), 1);
-    for (const name of ['WebRTC', 'Приватность', 'Реклама и окна', 'Устройства и данные', 'Подозрительные сайты', 'Помощник копирования']) assert.equal(await popup.getByRole('checkbox', { name, exact: true }).count(), 1);
+    for (const name of ['WebRTC', 'Приватность', 'Реклама и окна', 'Устройства и данные', 'Подозрительные сайты']) assert.equal(await popup.getByRole('checkbox', { name, exact: true }).count(), 1);
     const popupToggle = popup.locator('.field input').first();
     await popupToggle.setChecked(!await popupToggle.isChecked());
     await popup.waitForFunction(() => document.querySelector('#status').textContent === 'Изменения сохранены');
@@ -1075,7 +1045,7 @@ try {
       }})()` });
       assert.equal(result.exceptionDetails, undefined);
       const value = result.result.value;
-      assert.equal(value.toggles, 12); assert.equal(value.saved, !value.before); assert.equal(value.message, 'Изменения сохранены');
+      assert.equal(value.toggles, 11); assert.equal(value.saved, !value.before); assert.equal(value.message, 'Изменения сохранены');
       assert.ok(value.shellHeight > 300 && value.shellBottom <= value.height && value.statusBottom <= value.height && value.settingsBottom <= value.height, JSON.stringify(value));
       const screenshot = await send('Page.captureScreenshot');
       await writeFile('test-results/popup-native.png', Buffer.from(screenshot.data, 'base64'));

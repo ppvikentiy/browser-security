@@ -27,10 +27,10 @@ const page = { id: 'test', url: tabs[0].url, tab: tabs[0], frameId: 0 };
 const visit = (tabId, host) => chrome.webNavigation.onCommitted.listeners[0]({ tabId, frameId: 0, url: `https://${host}/`, documentId: `doc-${host}` });
 const send = (message, sender = ui) => new Promise(resolve => chrome.runtime.onMessage.listeners[0](message, sender, resolve));
 test('service worker serializes concurrent changes without losing settings', async () => {
-  const responses = await Promise.all([send({ type: 'patch', path: 'enabled', value: false }), send({ type: 'patch', path: 'ads.enabled', value: true }), send({ type: 'patch', path: 'copy.opacity', value: 55 })]);
+  const responses = await Promise.all([send({ type: 'patch', path: 'enabled', value: false }), send({ type: 'patch', path: 'ads.enabled', value: true }), send({ type: 'patch', path: 'threat.threshold', value: 11 })]);
   assert.ok(responses.every(r => r.ok));
   const state = await send({ type: 'state' });
-  assert.equal(state.settings.enabled, false); assert.equal(state.settings.ads.enabled, true); assert.equal(state.settings.copy.opacity, 55);
+  assert.equal(state.settings.enabled, false); assert.equal(state.settings.ads.enabled, true); assert.equal(state.settings.threat.threshold, 11);
   assert.equal(rules.length, 0);
 });
 test('page messages cannot mutate extension settings or read the full local statistics', async () => {
@@ -64,7 +64,7 @@ test('resetting a module preserves other changes and the global switch', async (
   await send({ type: 'patch', path: 'enabled', value: false });
   await send({ type: 'reset', module: 'ads' });
   const { settings } = await send({ type: 'state' });
-  assert.equal(settings.enabled, false); assert.equal(settings.ads.enabled, false); assert.equal(settings.copy.opacity, 55);
+  assert.equal(settings.enabled, false); assert.equal(settings.ads.enabled, false); assert.equal(settings.threat.threshold, 11);
 });
 test('invalid settings are rejected without corrupting stored values', async () => {
   const before = structuredClone(local.settings);
@@ -127,7 +127,7 @@ test('warning actions persist in trusted session storage without disabling prote
 test('ordinary navigation and unrelated settings do not rebuild identical DNR rules',async()=>{
   await send({type:'patch',path:'enabled',value:true});
   const before=ruleUpdates;
-  await send({type:'patch',path:'copy.opacity',value:42});
+  await send({type:'patch',path:'threat.threshold',value:12});
   chrome.tabs.onUpdated.listeners[0](1,{url:'https://new.test/another'});
   await send({type:'state'});assert.equal(ruleUpdates,before);
 });
@@ -170,20 +170,6 @@ test('bundled lists are switched with their modules', async () => {
   assert.deepEqual([...enabledSets], []);
   await send({ type: 'patch', path: 'enabled', value: true });
 });
-test('HTTPS failures never reopen HTTP or create host exceptions', async () => {
-  await send({ type: 'patch', path: 'threat.httpsUpgrade', value: true });
-  const before = navigations.length;
-  for (const error of ['ERR_CERT_DATE_INVALID', 'ERR_CERT_COMMON_NAME_INVALID', 'ERR_CERT_AUTHORITY_INVALID', 'ERR_SSL_PROTOCOL_ERROR', 'ERR_CONNECTION_REFUSED', 'ERR_CONNECTION_RESET', 'ERR_NAME_NOT_RESOLVED', 'ERR_ABORTED']) {
-    tabs[1].url = 'https://legacy.test/page';
-    chrome.webRequest.onBeforeRedirect.listeners[0]({ tabId: 2, type: 'main_frame', requestId: error, url: 'http://legacy.test/page', redirectUrl: tabs[1].url });
-    for (const listener of chrome.webNavigation.onErrorOccurred.listeners) listener({ tabId: 2, frameId: 0, url: tabs[1].url, error: `net::${error}` });
-    await send({ type: 'state' });
-    assert.equal(navigations.length, before, error);
-    assert.ok(!rules.find(r => r.action.type === 'upgradeScheme').condition.excludedRequestDomains?.includes('legacy.test'), error);
-  }
-  assert.equal(session.httpOnly, undefined);
-});
-
 test('browser advertising features are switched off together and released again', async () => {
   const w = chrome.privacy.websites;
   await send({ type: 'patch', path: 'privacy.adApis', value: true });

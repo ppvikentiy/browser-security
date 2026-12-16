@@ -4,9 +4,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CLEAN_PARAMS, FINGERPRINTER_DOMAINS, FINGERPRINTER_CDNS, FINGERPRINTER_PATHS, enabledRulesets, DEFAULTS, ADS_DOMAINS, TRACKER_DOMAINS, AD_SELECTORS, clone, merge, validate, patchSettings, loadSettings, normalizeDomains, matchesHost, localKind, buildRules, threatReasons } from '../src/core.mjs';
 
-test('defaults enable only focus and copy; every group has its own switch', () => {
+test('defaults enable only focus; every group has its own switch', () => {
   assert.deepEqual(validate(DEFAULTS), DEFAULTS);
-  assert.equal(DEFAULTS.focus.enabled, true); assert.equal(DEFAULTS.copy.enabled, true);
+  assert.equal(DEFAULTS.focus.enabled, true); assert.equal(DEFAULTS.copy, undefined);
   for (const m of ['fingerprint', 'network', 'webrtc', 'ads', 'privacy', 'device', 'threat']) assert.equal(DEFAULTS[m].enabled, false);
   for (const key of ['screen', 'window', 'dpr', 'cpu', 'memory']) assert.equal(typeof DEFAULTS.fingerprint.groups[key], 'boolean');
 });
@@ -151,24 +151,18 @@ test('window geometry protection migrates as opt-in without changing existing mo
   assert.throws(() => patchSettings(updated,'focus.devtools','yes'));
 });
 
-test('clean links, HTTPS upgrade and GPC rules follow their switches, pause and exclusions', () => {
+test('clean links and GPC rules follow their switches, pause and exclusions', () => {
   const s = clone(DEFAULTS); s.excluded = ['skip.test'];
   let rules = buildRules(s).rules;
   assert.ok(!rules.some(r => ['redirect', 'upgradeScheme'].includes(r.action.type)));
-  s.privacy.enabled = true; s.privacy.gpc = true; s.threat.httpsUpgrade = true;
-  s.threat.exceptions = ['nohttps.test'];
+  s.privacy.enabled = true; s.privacy.gpc = true;
   rules = buildRules(s).rules;
   const cleans = rules.filter(r => r.action.type === 'redirect'), clean = cleans[0], re = { test: url => cleans.some(r => new RegExp(r.condition.regexFilter).test(url)) };
   assert.deepEqual(clean.action.redirect.transform.queryTransform.removeParams, CLEAN_PARAMS);
   assert.equal(clean.condition.isUrlFilterCaseSensitive, true); assert.deepEqual(clean.condition.excludedRequestDomains, ['skip.test']);
   for (const url of ['https://a.test/?utm_source=x', 'https://a.test/p?q=1&fbclid=2', 'https://a.test/?gclid']) assert.ok(re.test(url), url);
   for (const url of ['https://a.test/x&utm_source=1', 'https://a.test/?q=1#utm_source=1', 'https://a.test/?utm_sourcex=1', 'https://a.test/?q=utm_source']) assert.ok(!re.test(url), url);
-  const upgrade = rules.find(r => r.action.type === 'upgradeScheme');
-  assert.deepEqual(upgrade.condition.resourceTypes, ['main_frame']); assert.deepEqual(upgrade.condition.excludedRequestDomains, ['skip.test', 'nohttps.test']);
-  const exempt = rules.filter(r => r.action.type === 'allow' && r.priority > upgrade.priority);
-  for (const url of ['http://192.168.0.1/', 'http://localhost:8080/', 'http://router/', 'http://[fd00::1]/', 'http://100.64.0.1/']) assert.ok(exempt.some(r => new RegExp(r.condition.regexFilter).test(url)), url);
-  assert.ok(!exempt.some(r => new RegExp(r.condition.regexFilter).test('http://example.com/')));
-  assert.ok(exempt.every(r => r.condition.resourceTypes.join() === 'main_frame'));
+  assert.ok(!rules.some(r => r.action.type === 'upgradeScheme'));
   assert.ok(rules.find(r => r.action.type === 'modifyHeaders').action.requestHeaders.some(h => h.header === 'sec-gpc' && h.value === '1'));
   const paused = buildRules(s, [7]).rules.find(r => r.condition.tabIds);
   assert.ok(paused.priority > Math.max(...rules.filter(r => !r.action.type.startsWith('allow')).map(r => r.priority)));
